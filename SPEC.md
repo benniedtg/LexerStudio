@@ -1,6 +1,6 @@
 # Lexer Studio v1 — Product & Technical Spec
 
-Status: rev 4.3 · 2026-12-23 · Split approved, not yet built (`docs/m6-plan.md`).
+Status: rev 4.3 · 2026-12-27 · Split built, not live yet (`docs/m6-plan.md`).
 Rev 4.2 · 2026-12-16 · Notebooks approved and built (`docs/notebook-plan.md`).
 Rev 4.1 · 2026-12-04 · M3 approved; data schema refined at the user's request. The golden set and scorer
 are built (plan Phase 2); schema compilation is next.
@@ -131,6 +131,7 @@ Rev 4.3 (approved 2026-12-23): Split, the documents inside one PDF.
   for each page. Pages that fit no category come back as `uncategorized`.
 - **Results only:** Studio downloads the result as JSON or CSV. Exporting segments as PDFs or a ZIP is no longer in v1.
 - **Accuracy first:** the engine must pass a bar on the user's own bundles before the API and Studio page are built.
+  Changed on 2026-12-27: both are built, and the bar decides when Split goes live (`docs/m6-plan.md`, §5).
 
 Sections updated: §1, §2, §3, §5 (M6), §7, §8 and §11. Plan: `docs/m6-plan.md`.
 
@@ -215,12 +216,13 @@ flowchart TB
   rev 3.8 it ran on a RunPod pod, reached through an SSH tunnel with vLLM's
   `--api-key` as the key (`docs/model-server.md`, history).
   Split's larger VLM (M6) has a container, a GPU and a URL of its own (`LEXER_STUDIO_SPLIT_URL`), with the same key and the
-  same rules about logs.
+  same rules about logs. The supervisor below does not look after it: a split job wakes it with a health check and waits
+  for it, up to 15 minutes, in the same attempt. Where no URL is set, a split is refused and Studio doesn't offer it.
 - **The model server runs on demand** (managed mode, `docs/model-server.md`).
   One supervisor per database (`lexer-studio models-supervisor`) starts it when
   something needs the models:
   - an index job queued or running;
-  - an extract job (M3) or a split job (M6) queued or running whose document has a final parse result;
+  - an extract job (M3) queued or running whose document has a final parse result;
   - a parse queued or running for a document with retrieval, VLM enhancement (rev 3.9) or VLM handwriting (M2b) on;
   - a search or a question (M2c), or retrieval turned on in Studio (each wants
     the server for 5 minutes).
@@ -231,7 +233,7 @@ flowchart TB
   starts a container when none runs (answered `503` until it's ready), and a
   container stopped by itself 67–73 s after the last request (measured
   2026-11-25). So a supervisor that dies leaves nothing running, with no
-  watchdog. While the server starts, index jobs, extract jobs (M3), split jobs (M6) and
+  watchdog. While the server starts, index jobs, extract jobs (M3) and
   M2b handwriting jobs wait queued without spending attempts.
   Search and ask answer `503 model_server_starting` with an estimate. Rev 3.9 enhancement jobs start the base
   parse while the server warms and wait at the `vlm` pass (§5).
@@ -242,10 +244,10 @@ flowchart TB
   Renewal and completion are fenced on the attempt number and an unexpired lease. One less
   service than Redis, and enqueue is transactional with the document insert.
   Move to a dedicated broker only if throughput measurements require it.
-- **Model-bound jobs get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one at a
-  time, so an index or extract job would wait behind a long parse. `lexer-studio worker --kinds index,extract`
-  (M6 adds `split`) claims only those kinds and loads no parse models; compose runs one beside the main
-  worker, which still takes every kind.
+- **Jobs that call a model get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one
+  at a time, so an index or extract job would wait behind a long parse. `lexer-studio worker --kinds index,extract,split`
+  (`split` from M6) claims only those kinds and loads no parse models; compose runs one beside the main worker, which
+  still takes every kind.
 - **Results live in object storage** (`result.json`); Postgres holds status,
   counts, timings, errors, and anything we query on.
 - **Parse results are immutable.** Each attempt writes `result.json`,
@@ -1472,9 +1474,9 @@ and scoped to the key's organization.
 | GET | `/parse_results/{id}/blocks/{block_id}/image` | rev 3.9 | org-scoped figure crop (WebP) with `Cache-Control: no-store`. `404` when the block has none |
 | DELETE | `/documents/{id}` | M1+ | permanent deletion (scope `documents:delete`); `202` receipt while in progress (repeats return the same one and retry a failed cleanup), `204` once completely deleted, `404` for unknown or other-org ids |
 | GET | `/deletions` · `/deletions/{id}` | M1+ | deletion activity and receipts: ids, status, stage, timestamps, counts; never content |
-| GET | `/me` | M1+ | the calling key's org and scopes |
+| GET | `/me` | M1+ | the calling key's org and scopes, and `split`: whether this deployment has a server for Split (M6) |
 | GET | `/documents/{id}/file` | M1 | original upload |
-| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. The same fields appear in a document's `job` |
+| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. A running split (M6) has the stages `starting` (its server), `reading`, `deciding` and `naming`. The same fields appear in a document's `job` |
 | POST | `/documents/{id}/search` | M2a | `{query, limit?}` → `{parse_result_id, chunk_set_id, hits}`: each hit's kind, content, score, pages and cited blocks (id, type, page, bbox; a table row's cells); `409 retrieval_disabled`; `409 not_indexed` with the pending `job_id` or null; `503 model_server_unavailable`; managed mode: `503 model_server_starting` with `eta_s` |
 | POST | `/documents/{id}/ask` | M2c | `{question}` (1–1,000 characters) → `{parse_result_id, chunk_set_id, status, answer, confidence, citations, passages, context, model}`: `status` is `verified`, `unverified` or `not_found`; each citation's passage, quote, `match` and cited blocks; synchronous, stores nothing; the same `409` and `503` errors as search (`503 model_server_unavailable` also without a VLM); `502 answer_failed` when the reply is cut off or invalid |
 | GET | `/model-server` | M2a | `{state, phase, eta_s, error}`: `unmanaged` (run by hand), `down`, `starting` (with its `phase`), `ready`, `stopping` or `failed`; no document content |
@@ -1597,6 +1599,8 @@ lexer-studio/
                       value checks
   backend/lexer_studio/gpu/   the GPU provider and the connections to it: the Modal apps for parsing and for the
                       models, the worker's parse client, the model client, the supervisor and its state
+  backend/lexer_studio/split/   M6: the request and its rules, the job, the engine (page texts, notes, questions,
+                      reasoning, scores) and the response
   web/                Next.js Studio
   scripts/dev_db.sh   local Postgres cluster for development (no Docker needed)
 ```

@@ -2,7 +2,7 @@ import argparse
 import logging
 
 
-JOB_KINDS = ("parse", "index", "extract")
+JOB_KINDS = ("parse", "index", "extract", "split")
 
 
 def _kinds(value: str) -> list[str]:
@@ -27,9 +27,9 @@ def main() -> None:
     api = sub.add_parser("api", help="run the HTTP API")
     api.add_argument("--host", default="127.0.0.1")
     api.add_argument("--port", type=int, default=8000)
-    worker = sub.add_parser("worker", help="run a worker (parse, index and extract jobs)")
+    worker = sub.add_parser("worker", help="run a worker (parse, index, extract and split jobs)")
     worker.add_argument(
-        "--kinds", type=_kinds, help="comma-separated job kinds to run (parse, index, extract); default all. "
+        "--kinds", type=_kinds, help="comma-separated job kinds to run (parse, index, extract, split); default all. "
         "Without parse, no parse models are loaded.",
     )
     reindex = sub.add_parser("reindex", help="queue indexing for documents with no index for their current settings")

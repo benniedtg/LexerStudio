@@ -203,6 +203,17 @@ def reason(prompt: str, *, server: str, model: str, reasoning_tokens: int, max_t
     )
 
 
+def healthy(server: str) -> bool:
+    """Whether the server is up and its model loaded. Asking wakes a server on Modal that sleeps."""
+    if not server:
+        raise ModelServerUnavailable("no model server configured")
+    try:
+        with httpx.Client(base_url=server, transport=transport, headers=_headers(), timeout=10.0) as client:
+            return client.get("/health").is_success
+    except httpx.HTTPError:
+        return False
+
+
 def prompt_size(prompt: str) -> tuple[int, int]:
     """The tokens `chat` sends for a prompt without an image, and the most a prompt and its reply may take together.
     The server counts both, so they are exact for whatever text, model and length it serves."""

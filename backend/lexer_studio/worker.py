@@ -26,6 +26,7 @@ from lexer_studio.parse import version
 from lexer_studio.procs import HOST
 from lexer_studio.retrieval import indexing
 from lexer_studio.schema import EnhanceConfig, ParseConfig
+from lexer_studio.split.job import SplitJob
 from lexer_studio.storage import attempt_key
 
 log = logging.getLogger(__name__)
@@ -113,6 +114,10 @@ def process(job: jobs.ClaimedJob, converter: Converter | InlineConverter | None)
     if job.kind == "extract":  # DB rows and one storage file, finished in one fenced transaction: no converter
         with Heartbeat(job) as heartbeat:
             extract_job.process(job, heartbeat.lost)
+        return
+    if job.kind == "split":  # DB rows only, finished in one fenced transaction: no converter
+        with Heartbeat(job) as heartbeat:
+            SplitJob.process(job, heartbeat.lost)
         return
     claimed = time.monotonic()
     with SessionLocal() as session, Heartbeat(job) as heartbeat:

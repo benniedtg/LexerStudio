@@ -5,8 +5,8 @@ from datetime import datetime
 
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import (
-    DDL, JSON, BigInteger, Computed, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
-    create_engine, event, func, text,
+    DDL, JSON, BigInteger, Boolean, Computed, DateTime, Float, ForeignKey, Index, Integer, String, Text,
+    UniqueConstraint, create_engine, event, func, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -521,5 +521,31 @@ class Extraction(Base):
     counts: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[dict | None] = mapped_column(JSONB)  # {code, message}
     storage_prefix: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Split(Base):
+    """One split of a parse result into the documents inside it (M6). Segments hold page numbers and the user's own
+    category names, never document text. They and the categories are deleted with the document. parse_result_id is
+    empty until the job resolves the document's first final result."""
+
+    __tablename__ = "splits"
+    __table_args__ = (Index("ix_splits_org_document_created", "org_id", "document_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id"), index=True)
+    parse_result_id: Mapped[str | None] = mapped_column(ForeignKey("parse_results.id"))
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20))  # queued | running | succeeded | partial | failed
+    identity: Mapped[str] = mapped_column(String(64), index=True)  # the reuse hash
+    categories: Mapped[list[dict]] = mapped_column(JSONB)  # [{name, description}], in the user's order
+    allow_uncategorized: Mapped[bool] = mapped_column(Boolean)
+    segments: Mapped[list[dict] | None] = mapped_column(JSONB)  # [{category, pages: [{page, score, weakest}]}]
+    model: Mapped[str] = mapped_column(String(200))
+    splitter_version: Mapped[int] = mapped_column(Integer)
+    usage: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[dict | None] = mapped_column(JSONB)  # {code, message}
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

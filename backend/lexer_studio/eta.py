@@ -103,12 +103,12 @@ def _seconds_until(at: datetime | None, now: datetime) -> int | None:
 
 
 def estimates(session: Session, jobs: Iterable[Job]) -> dict[str, tuple[str, int | None]]:
-    """(stage, estimated seconds until the final result) of each active parse job among `jobs`. A queued job waits
-    for the work of every job ahead of it, shared among the workers busy now (at least one)."""
+    """(stage, estimated seconds until the final result) of each active parse job and running split job among `jobs`. A
+    queued parse waits for the work of every job ahead of it, shared among the workers busy now (at least one)."""
     now = datetime.now(UTC)
     out: dict[str, tuple[str, int | None]] = {}
     for job in jobs:
-        if job.kind == "parse" and job.status == "running":
+        if job.kind in ("parse", "split") and job.status == "running":
             out[job.id] = (job.stage or "preparing", _seconds_until(job.eta_at, now))
     wanted = {job.id for job in jobs if job.kind == "parse" and job.status == "queued"}
     if not wanted:

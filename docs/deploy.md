@@ -109,6 +109,29 @@ parsed before retrieval came get their index with `docker compose run --rm api l
 retrieval on); the first job starts the server. The `models` service holds no Modal token and no storage: the proxy
 token is the only key, as for the API and worker.
 
+### Split (M6)
+
+Split has a model server of its own on Modal, a 27B model alone on an H100 (`backend/lexer_studio/gpu/split_app.py`).
+From this Mac, fill its volume once with the model (31 GB), then deploy:
+
+```bash
+cd backend && .venv/bin/modal run -m lexer_studio.gpu.split_app::fetch
+```
+
+```bash
+cd backend && .venv/bin/modal deploy -m lexer_studio.gpu.split_app
+```
+
+In `.env`:
+
+- `LEXER_STUDIO_SPLIT_URL`: the server URL the deploy prints.
+- `LEXER_STUDIO_MODEL_API_KEY`: already set for the model server; Modal checks the same key here.
+
+Without `LEXER_STUDIO_SPLIT_URL`, Studio shows Split as "coming soon" and the API refuses a split (`503
+model_server_unavailable`). The `models` service does not look after this server. The `worker-models` service wakes it
+with the first split and waits for it up to `LEXER_STUDIO_SPLIT_WAIT_S` (900 s; a start takes about two minutes). Modal
+stops it 90 s after its last request.
+
 ## 9. Parsing on a GPU
 
 The worker sends each document to the GPU parse service on Modal (`backend/lexer_studio/gpu/parse_app.py`, docs/parse-plan.md) and

@@ -18,6 +18,7 @@ from lexer_studio.vlmparse import warm
 
 MODEL_RETRY_DELAYS_S = (30, 120)
 MODEL_BOUND_KINDS = ("index", "extract")  # jobs that call the model server: they wait for it in managed mode
+READS_A_PARSE = ("extract", "split")  # jobs that wait for the document's final parse result
 
 
 @dataclass(frozen=True)
@@ -87,8 +88,8 @@ def _document_active():
 
 
 def _parse_failed():
-    """The document's parse failed for good: one failed, none queued or running. An extract job is then runnable so
-    it can fail with parse_failed instead of waiting forever."""
+    """The document's parse failed for good: one failed, none queued or running. A job that reads the parse is then
+    runnable so it can fail with parse_failed instead of waiting forever."""
     parse = aliased(Job)
     mine = and_(parse.kind == "parse", parse.document_id == Job.document_id)
     failed = select(parse.id).where(mine, parse.status == "failed").exists()
@@ -96,8 +97,8 @@ def _parse_failed():
     return and_(failed, ~pending)
 
 
-def _extract_ready():
-    """An extract job's document has a final parse result, or the extraction pins one."""
+def _parse_ready():
+    """The job's document has a final parse result, or its extraction pins one."""
     final = select(ParseResult.id).where(
         ParseResult.document_id == Job.document_id, ParseResult.phase == "final"
     ).exists()
@@ -111,8 +112,8 @@ def claim(
     """Claim the oldest runnable job: queued (and not waiting to retry), or running with an expired lease and
     attempts left. With `kinds`, only jobs of those kinds (a worker that loads no parse models claims no parse job).
 
-    An extract job runs only once its document has a final parse result, or its parse failed (the runner then fails
-    it with parse_failed); until then it stays queued with no attempt spent. Spent-attempt failures below cover every
+    An extract or split job runs only once its document has a final parse result, or its parse failed (the runner then
+    fails it with parse_failed); until then it stays queued with no attempt spent. Spent-attempt failures below cover every
     kind: it is bookkeeping any claimer can do."""
     now = func.now()
     expired = and_(Job.status == "running", Job.locked_until < now)
@@ -137,7 +138,7 @@ def claim(
     if kinds is not None:
         runnable = and_(runnable, Job.kind.in_(kinds))
     parse_failed = _parse_failed()
-    runnable = and_(runnable, or_(Job.kind != "extract", _extract_ready(), parse_failed))
+    runnable = and_(runnable, or_(Job.kind.not_in(READS_A_PARSE), _parse_ready(), parse_failed))
     if model_server.managed():  # a model-bound job waits, attempts unspent, until the supervisor has the server ready
         # An extract job to fail with parse_failed needs no model, so it does not wait.
         runnable = and_(

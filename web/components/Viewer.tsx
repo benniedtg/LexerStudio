@@ -16,6 +16,7 @@ import { JobJson } from "@/components/JobJson";
 import { type Box, PageView, sourceLabel } from "@/components/PageView";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SplitPane, type SplitPaneHandle } from "@/components/SplitPane";
+import { SplitRun } from "@/components/SplitRun";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TableGrid } from "@/components/TableGrid";
 import { ApiError, api, etaLabel, getJobResult, isActive, jobProgress, startParse } from "@/lib/api";
@@ -25,6 +26,7 @@ import { saveFile } from "@/lib/saveFile";
 import type { Block, BlockType, Cite, DocumentInfo, ParseResponse, SearchHit } from "@/lib/types";
 import { restoreAll } from "@/lib/scrollAnchor";
 import { useCanDelete } from "@/lib/useCanDelete";
+import { useCanSplit } from "@/lib/useCanSplit";
 import { useModelServer } from "@/lib/useModelServer";
 
 // Explicit zoom levels, percent of actual size; "fit" fits pages to the source pane's width.
@@ -91,11 +93,13 @@ function scrollToBlock(el: Element): (() => void) | undefined {
  * `pinned` result has both while it is the document's latest parse, the one search reads.
  * `extract`: the /extract layout, the pages beside the Extract panel only; the parse runs behind it and its blocks
  * are neither listed nor drawn.
+ * `split`: the /split layout, the same with the document's split in place of the Extract panel.
  */
-export function Viewer({ id, process = false, extract = false, pinned, highlight = null }: {
+export function Viewer({ id, process = false, extract = false, split: splitting = false, pinned, highlight = null }: {
   id: string;
   process?: boolean;
   extract?: boolean;
+  split?: boolean;
   pinned?: { parseResultId: string; extractionId: string | null };
   /** Blocks (and table cells) to highlight, chosen outside the viewer (a notebook's citation); the first is scrolled to. */
   highlight?: { blocks: Cite[] } | null;
@@ -124,6 +128,7 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const router = useRouter();
   const canDelete = useCanDelete();
+  const canSplit = useCanSplit();
   const [zoom, setZoom] = useState<number | null>(null); // null: fit to width
   const split = useRef<SplitPaneHandle>(null);
 
@@ -182,10 +187,11 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
   }, [status, doc]);
 
   const blocks = useMemo(() => parse?.result.chunks.flatMap((c) => c.blocks) ?? [], [parse]);
-  // None in extract mode: no outlines, selection or block keys on the pages.
+  // None in extract and split mode: no outlines, selection or block keys on the pages.
+  const plain = extract || splitting;
   const visible = useMemo(
-    () => (extract ? [] : blocks.filter((b) => !hiddenTypes.has(b.type) && (!lowOnly || b.confidence === "low"))),
-    [blocks, hiddenTypes, lowOnly, extract],
+    () => (plain ? [] : blocks.filter((b) => !hiddenTypes.has(b.type) && (!lowOnly || b.confidence === "low"))),
+    [blocks, hiddenTypes, lowOnly, plain],
   );
   const typeCounts = useMemo(() => {
     const counts = new Map<BlockType, number>();
@@ -263,6 +269,10 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
   }, [scrollTarget]);
   const selectFromPage = useCallback((blockId: string) => select(blockId, "page"), [select]);
   const selectFromList = useCallback((blockId: string) => select(blockId, "list"), [select]);
+  const showPage = useCallback((page: number) => {
+    const el = document.getElementById(`page-${page}`);
+    if (el) scrollToBlock(el);
+  }, []);
 
 
   // A zoom change resizes every page: stay on the same place in the document.
@@ -304,12 +314,13 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
     }
   };
   const jobId = pinned ? parse?.job_id : doc.job?.id;
-  const actions = extract
+  const actions = plain
     ? pinned ? [] : [{ label: "View parse", onSelect: () => router.push(`/documents/${doc.id}`) }]
     : [
         ...(parse ? [{ label: "Download", onSelect: () => void download(parse) }] : []),
-        // Extract reads the document's latest result, so an older one has no such action.
+        // Extract and Split read the document's latest result, so an older one has no such actions.
         ...(current ? [{ label: "Run extract", onSelect: () => router.push(`/extract?document=${encodeURIComponent(doc.id)}`) }] : []),
+        ...(current && canSplit ? [{ label: "Run split", onSelect: () => router.push(`/split?document=${encodeURIComponent(doc.id)}`) }] : []),
         ...(jobId ? [{ label: "Analysis", onSelect: () => setAnalyzing(true) }] : []),
       ];
   const onDelete = canDelete && (!pinned || process) ? () => setDeleting(true) : undefined;
@@ -374,11 +385,11 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
           ← Documents
         </Link>}
         <h1 className="font-semibold">{doc.filename}</h1>
-        {!extract && <StatusBadge status={status ?? "uploaded"} />}
-        {parse && !extract && (
+        {!plain && <StatusBadge status={status ?? "uploaded"} />}
+        {parse && !plain && (
           <span className="text-xs text-ink-muted">{parse.processing?.mode === "vision" ? "Vision" : "Fast"} parse</span>
         )}
-        {stats && !extract && (
+        {stats && !plain && (
           <span className="text-xs text-ink-muted">
             {stats.pages} pages · {stats.reused_from ? "same file as an earlier upload, result reused" : `${stats.duration_s.toFixed(1)} s`} · {stats.blocks} blocks
             {stats.low_confidence_blocks > 0 && ` · ${stats.low_confidence_blocks} low confidence`}
@@ -399,10 +410,10 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
         </p>
       )}
 
-      {!process && !extract && notice}
+      {!process && !plain && notice}
       {parse?.status === "partial" && <PartialNotice parse={parse} />}
 
-      {(parse || process || extract) && (
+      {(parse || process || plain) && (
         <SplitPane
           ref={split}
           source={
@@ -436,7 +447,7 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
                   onClick={() => split.current?.reset()}
                   className="ml-auto rounded-lg px-2 py-0.5 text-ink-muted btn"
                 >
-                  Reset split
+                  Reset panes
                 </button>
               </div>
               <div data-scroll-anchor className="relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto bg-well px-6 pt-6">
@@ -453,7 +464,7 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
                     highlights={highlightsByPage.get(p.page) ?? NO_BOXES}
                     onHover={setHoveredId}
                     onSelect={selectFromPage}
-                    details={!extract}
+                    details={!plain}
                   />
                 ))}
               </div>
@@ -465,10 +476,14 @@ export function Viewer({ id, process = false, extract = false, pinned, highlight
             {process && current && <ConfigSummary value={doc.retrieval} />}
             {process && current && notice}
             {extract && !pinned && <ParseStatus doc={doc} onStart={start} />}
+            {/* A parse that is running is part of the split's own wait. */}
+            {splitting && !isActive(status) && <ParseStatus doc={doc} onStart={start} />}
             {extract && pinned?.extractionId ? (
               <BatchExtractionResult id={pinned.extractionId} parseResultId={pinned.parseResultId} onEvidence={setEvidence} />
             ) : extract ? (
               <ExtractPanel key={doc.id} doc={doc} parseResultId={parse?.parse_result_id ?? null} onEvidence={setEvidence} />
+            ) : splitting ? (
+              <SplitRun key={doc.id} doc={doc} onPage={showPage} />
             ) : (
               parse && (
             <>

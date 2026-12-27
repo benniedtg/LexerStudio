@@ -1,6 +1,7 @@
 """How sure a split is of each page (M6 plan, §3)."""
 
 import math
+from typing import Literal
 
 from lexer_studio.split.notes import Note
 from lexer_studio.split.result import Page
@@ -12,6 +13,7 @@ class Confidence:
     # How likely a break decision is right, as log-odds: this much, plus how far each earlier look agrees with it, in
     # log-odds of at most AGREES. Fitted on the 23 older bundles (docs/m6-eval.md, "In the engine").
     RIGHT, PAIR_WEIGHT, NOTE_WEIGHT, AGREES = 1.332, 0.75, 0.192, 5.0
+    HIGH = 0.90  # a page is "high" from this score on, as in the measurements
     NUMBERED = -math.log(99)  # the log-odds given to a page that its printed number joins to the page before
 
     @classmethod
@@ -31,3 +33,8 @@ class Confidence:
         boundary = min(breaks, default=math.inf)
         weakest = "category" if category <= boundary else "boundary"
         return Page(page, round(min(category, boundary), 2), weakest)
+
+    @classmethod
+    def label(cls, score: float | None) -> Literal["high", "low"]:
+        """A page the parse could not read has no score, and is low."""
+        return "high" if score is not None and score >= cls.HIGH else "low"

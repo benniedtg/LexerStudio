@@ -3,7 +3,7 @@ document: the model's notes on windows of some 16 pages, and its answers to ques
 it, unless the printed page numbers join the two. The model then reasons over both looks at the whole file (outline.py)
 and decides where each document starts, and after that what kind each one is. Every page is scored by how sure those
 answers are. The model is Split's own (gpu/split_app.py) and sees each page's picture next to its text. Writes,
-enqueues and logs nothing: the job, the storage and the API are later phases'."""
+enqueues and logs nothing: that is the job's (job.py)."""
 
 import math
 from collections.abc import Callable, Sequence
@@ -24,8 +24,9 @@ from lexer_studio.split.result import UNCATEGORIZED, Category, Segment, Split
 
 class Splitter:
     """Splits one file. `page_image` gives the image the parse stored of a page, by its number from 1; it is called from
-    several threads."""
+    several threads. `on_stage` is told what comes next: "reading", "deciding" or "naming"."""
 
+    VERSION = 1  # goes up when the prompts or the scoring change what a split returns
     # These two turn the average of a page's three log-odds into the log-odds that it starts a document. They belong to
     # the model, the prompts and the pictures: a change to any needs a new fit (docs/m6-eval.md, "The 27B with page
     # pictures").
@@ -36,11 +37,11 @@ class Splitter:
 
     def __init__(
         self, response: ParseResponse, page_image: Callable[[int], bytes], categories: Sequence[Category],
-        allow_uncategorized: bool = True,
+        allow_uncategorized: bool = True, on_stage: Callable[[str], None] = lambda stage: None,
     ):
         self.count = response.usage.num_pages
         self.unread = {p.page for p in response.pages if p.error is not None}
-        self.categories, self.allow_uncategorized = categories, allow_uncategorized
+        self.categories, self.allow_uncategorized, self.on_stage = categories, allow_uncategorized, on_stage
         self.texts = PageTexts(response)
         self.model = SplitModel(self.texts, PagePictures(page_image))
 
@@ -50,10 +51,13 @@ class Splitter:
         httpx.HTTPStatusError when the server refuses a call, and ValueError for a reply that can't be read."""
         starts, breaks = {1}, []  # breaks[k - 1]: the probability that the decision about page index k is right
         if self.count > 1:
+            self.on_stage("reading")
             notes, odds = self._looks()
+            self.on_stage("deciding")
             starts = self._starts(notes, odds)
             breaks = [Confidence.of_break(k + 1 in starts, odds[k - 1], notes[k]) for k in range(1, self.count)]
         documents = [range(a - 1, b - 1) for a, b in pairwise([*sorted(starts), self.count + 1])]
+        self.on_stage("naming")
         kinds = self.model.all([
             partial(self.model.ask, CategoryQuestion(document, self.categories, self.allow_uncategorized))
             for document in documents

@@ -26,7 +26,7 @@ def test_the_split_app_loads_and_serves_the_model_and_the_pictures_split_asks_fo
     from lexer_studio.split.notes import PageNotes
     from lexer_studio.split.questions import Question
 
-    assert split_app.MODEL[0] == Settings.model_fields["split_model"].default
+    assert split_app.MODEL == tuple(Settings.model_fields[f"split_{part}"].default for part in ("model", "revision"))
     assert Question.PICTURES < PageNotes.MOST == 20
     source = (GPU / "split_app.py").read_text()
     assert '{"image": 20, "video": 0}' in source

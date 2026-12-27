@@ -1,7 +1,8 @@
 # M6 plan: Split
 
 Status: approved 2026-12-23. The user chose D1, D4 and D6-D13 and confirmed D2, D3 and D5 the same day. Phase 0 is
-done: SPEC.md rev 4.3 holds the contract. Nothing else is built.
+done: SPEC.md rev 4.3 holds the contract. The engine, the job, the API and the Studio page are built (2026-12-27). Split
+is not live: that waits for a check on fresh bundles and the user's yes (§5).
 
 A PDF often holds several documents: a run of invoices, then a contract, then certificates. Split finds where each one
 starts and ends and which of the user's categories it belongs to.
@@ -193,8 +194,8 @@ Each fact stands in one place. A list of page numbers, a page count or a list of
 
 | `status` | Meaning | LlamaParse's word |
 |---|---|---|
-| `queued` | Waiting for the parse, a worker or the model server | `pending` |
-| `running` | Being split | `processing` |
+| `queued` | Waiting for the parse or a worker | `pending` |
+| `running` | Being split, or waiting for Split's model server (`job.stage` is `starting`) | `processing` |
 | `succeeded` | Done | `completed` |
 | `partial` | Done, but some pages could not be read. Their `score` is null | None |
 | `failed` | Nothing was produced: see `error` | `failed` |
@@ -401,7 +402,9 @@ wakes the server up costs more, an estimated $0.50 to $1, most of it for the sta
 
 ## 4. Studio
 
-"Split" in the Create process menu is there today, marked "coming soon". It opens `/split`.
+"Split" in the Create process menu opens `/split`. A document's own menu has "Run split" beside "Run extract". Both
+appear only where the deployment has a server for Split (`split` in `GET /v1/me`); elsewhere the first stays marked
+"coming soon", so the page can be merged before Split goes live.
 
 **Form:** one PDF, the parse mode (as on the Extract form), the category rows (name, description, add, remove), and a
 switch, "Show pages that match no category", on by default. Then "Run split".
@@ -463,8 +466,8 @@ changes tested"). It only adds questions to the engine's own, so neither the API
 | 1 | **Test set and scorer.** Label the files, join the single ones into the tuning half (§6), `tools/eval_split.py` | The user has checked every label. The scorer gives 100% on the labels themselves and the expected figure on a made-up wrong answer. **2026-12-23: the scorer is done. The first 69 labels are final. Of the 248 added later, 214 wait for the user's check (90 tuning, 124 checking)** |
 | 2 | **Engine and measurement.** `lexer_studio/split/`: page text, breaks, categories, scores. Try windows of 2, 3 and 5, then page images if needed, on the tuning half only. Then run the checking half once | Results in `docs/m6-eval.md`. **Gate: D11's bar on the checking half.** 2026-12-23: 76.9% on the tuning half (113 of 147, provisional labels) after prompt tuning and page images, so under the bar. The checking half has not run |
 | 3 | **Fine-tuning, only if the gate fails** (D12). Needed: the tuning half can't reach the bar without it. Plan and results in `docs/m6-finetune-plan.md`. **2026-12-24: 120 of 147 after three runs for the page breaks, whose adapter is in the engine. With a second adapter for the category question, taught by a larger model: 125 of 147 (85.0%), exactly the bar. 2026-12-25: the checking half misses it, 116 of 170 (68.2%); the untrained 27B gets 132 (77.6%). Over all 23 bundles, 317 documents, the 27B gets 251 (79.2%) from text and 271 (85.5%) with page pictures for every question, 270 needed. The user chose that version, and the engine is rebuilt around it, without the adapters. 2026-12-26: it misses the gate on 10 new bundles, 40 of 74 (54.1%). The user's target is now 70 of the 74. The same day a test version that reasons over notes on the whole file gets 68, but on the old checking bundles 127 of 170 against the engine's 149 (`docs/m6-eval.md`, "The wide view"). It isn't in the engine. 2026-12-27: with the engine's page answers added it draws level on the 23 older bundles, 271 of 317 against 273, and gets 68 of 74 on the new ones: 339 of 391 in all, against the engine's 313. The same day the user had it built into the engine, checked on the stored answers of all 33 bundles without a server. On ten fresh bundles it then got 33 of 49 (67.3%), 42 needed, so the gate is missed again. Two faults behind 10 of the 16 misses are fixed since; the file they spoiled gets 12 of 12 live, and all 43 bundles together 383 of 440 (87.0%). A fair check needs fresh bundles. The user wants the accuracy settled before phases 4 to 6** | The same gate, on the same checking half |
-| 4 | **Job and API.** `splits` table, `split` job, the three endpoints, deletion | API tests pass; a split on a local server matches the engine's own output |
-| 5 | **Studio.** The form and the result page | Checked in the browser with a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running. Both files hold every page once and agree with the screen; the CSV opens in Excel with accented names intact |
+| 4 | **Job and API.** `splits` table, `split` job, the three endpoints, deletion | API tests pass; a split on a local server matches the engine's own output. **Done 2026-12-27**, against a scripted model and a stand-in server. No split has run through the job with the real model yet: that comes with the check before phase 6 |
+| 5 | **Studio.** The form and the result page | Checked in the browser with a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running. Both files hold every page once and agree with the screen; the CSV opens in Excel with accented names intact. **Done 2026-12-27** with bundles of 10, 32 and 145 pages and a stand-in model server that answers from the labels. The CSV's bytes were checked (UTF-8 with a byte-order mark, quotes, accents), but it was not opened in Excel |
 | 6 | **Deploy and check live** | One bundle split on the live server gives the same segments as locally, and the document's deletion removes its split. First: Split's own model server (`lexer_studio/gpu/split_app.py`) is deployed, with the user's own yes, and its URL set on the host. The live model server stays as it is |
 
 **What phase 4 touches**
@@ -472,11 +475,17 @@ changes tested"). It only adds questions to the engine's own, so neither the API
   allow_uncategorized, segments jsonb, model, splitter_version, usage jsonb, error jsonb, created_at, finished_at)`.
   Segments hold page numbers and the user's own category names, no document text, so they stay in the row and need no
   result file.
-- `jobs.py`: `split` joins `MODEL_BOUND_KINDS` and waits for the final parse as `extract` does.
-- `compose.yaml`: the second worker runs `--kinds index,extract`. Without `split` there, splits wait behind parses.
+- `jobs.py`: `split` waits for the final parse as `extract` does. It does not join `MODEL_BOUND_KINDS`: those jobs wait
+  for the other features' model server, which Split doesn't use.
+- `split/views.py`: the response models. They are not in `schema.py`, which is part of the parse version: a change there
+  ends the reuse of every stored parse.
+- `compose.yaml`: the second worker runs `--kinds index,extract,split`. Without `split` there, splits wait behind parses.
   `LEXER_STUDIO_SPLIT_URL` goes in the shared settings.
 - **Waiting for the model:** the 27B sleeps when idle and takes about two minutes to start, answering 503 meanwhile. The
-  job has to wait for it without using up its attempts. The supervisor looks after `lexer-studio-models` only.
+  job wakes it with a health check and waits up to 15 minutes in the same attempt, in the stage `starting`. The
+  supervisor looks after `lexer-studio-models` only.
+- `api.py`: besides the three endpoints, `GET /v1/me` says whether Split has a server, and a document's `last_process`
+  can be `split`, so the documents list opens it on its split.
 - `processes.py`: a document with a split running counts as busy.
 - `deletion.py`: `PURGERS` gains the split rows. Categories are the user's words, so they go with the document (48 h
   after its first parse, like everything else) and never appear in logs.
@@ -518,9 +527,10 @@ right (85.0%), but only 116 of 170 checking documents (68.2%). The engine no lon
 - §1: Notebooks become M5, Split M6 and review M7. Split's outcome reads "The documents inside one PDF: category, pages
   and a checked confidence for each". PDF and ZIP export move to "not in v1".
 - §2: the user flow drops "export split groups".
-- §3: a waiting split starts the model server, and the model-bound worker takes `split` jobs.
+- §3: Split's own server, which the job wakes itself, and the second worker takes `split` jobs (reworded 2026-12-27).
 - §5: the "M5 — Split" outline is replaced by §§1-3 of this plan, shortened.
-- §7: `/split` and `/splits/{id}` as in §2, plus `/documents/{id}/splits`. The two export routes go.
+- §7: `/split` and `/splits/{id}` as in §2, plus `/documents/{id}/splits`. The two export routes go. Added 2026-12-27:
+  `split` in `/me`, and the stages of a split job.
 - §8: `splits` as in phase 4; `jobs.kind` adds `split`.
 
 ## 8. Not in this milestone

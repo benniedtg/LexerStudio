@@ -12,6 +12,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { api, isActive, jobProgress, pageImageUrl } from "@/lib/api";
 import type { DocumentInfo, ListedDocument } from "@/lib/types";
 import { useCanDelete } from "@/lib/useCanDelete";
+import { useCanSplit } from "@/lib/useCanSplit";
 
 type ViewMode = "list" | "grid";
 const VIEW_KEY = "lexer-studio.documents.view";
@@ -30,7 +31,7 @@ function formatAge(iso: string) {
 
 const typeLabel = (d: DocumentInfo) => d.content_type.replace("application/", "").replace("image/", "");
 /** The result of the document's last process. */
-const resultHref = (d: ListedDocument) => (d.last_process === "extract" ? `/extract?document=${d.id}` : `/documents/${d.id}`);
+const resultHref = (d: ListedDocument) => (d.last_process === "parse" ? `/documents/${d.id}` : `/${d.last_process}?document=${d.id}`);
 const hasPages = (d: DocumentInfo) => d.job?.status === "succeeded" || d.job?.status === "partial";
 
 function readView(): ViewMode {
@@ -49,6 +50,7 @@ export function DocumentsView() {
   const [view, setView] = useState<ViewMode>("list");
   const [deleting, setDeleting] = useState<DocumentInfo | null>(null);
   const canDelete = useCanDelete();
+  const canSplit = useCanSplit();
   const onDelete = canDelete ? setDeleting : undefined;
 
   useEffect(() => {
@@ -98,8 +100,8 @@ export function DocumentsView() {
             </div>
             <div className="flex items-center gap-2">
               <ViewToggle view={view} onChange={changeView} />
-              {/* Parse and Extract each open their own start page. */}
-              <CreateProcessMenu onPick={(kind) => router.push(kind === "extract" ? "/extract" : "/process")} />
+              {/* Each process opens its own start page. */}
+              <CreateProcessMenu canSplit={canSplit} onPick={(kind) => router.push(kind === "parse" ? "/process" : `/${kind}`)} />
             </div>
           </div>
 
