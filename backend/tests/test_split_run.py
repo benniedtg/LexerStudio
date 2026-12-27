@@ -11,16 +11,16 @@ import httpx
 import pytest
 from PIL import Image
 
-from docintel.config import settings
-from docintel.gpu import models
-from docintel.schema import PageError, PageInfo, PageScores
-from docintel.split import questions
-from docintel.split.confidence import Confidence
-from docintel.split.model import SplitModel
-from docintel.split.notes import NO_NOTE, Note, PageNotes
-from docintel.split.pictures import PagePictures
-from docintel.split.result import UNCATEGORIZED, Category, Page
-from docintel.split.run import Splitter
+from lexer_studio.config import settings
+from lexer_studio.gpu import models
+from lexer_studio.schema import PageError, PageInfo, PageScores
+from lexer_studio.split import questions
+from lexer_studio.split.confidence import Confidence
+from lexer_studio.split.model import SplitModel
+from lexer_studio.split.notes import NO_NOTE, Note, PageNotes
+from lexer_studio.split.pictures import PagePictures
+from lexer_studio.split.result import UNCATEGORIZED, Category, Page
+from lexer_studio.split.run import Splitter
 from tests.test_chunking import block, response
 
 CATEGORIES = [Category("Receipt", "A shop receipt"), Category("Letter", "A signed letter")]

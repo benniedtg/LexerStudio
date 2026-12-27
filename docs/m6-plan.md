@@ -38,13 +38,13 @@ object that also echoes every setting. The reference vendor returns one entry pe
 partitions}`. A category it did not find stays in the list with no pages. It also sends `section_mapping`, a legacy
 field that repeats the same names and pages. Neither documents a CSV for split results.
 
-Where docintel goes further: a numeric score for the whole segment, checked against real documents, so that a cutoff of
+Where Lexer Studio goes further: a numeric score for the whole segment, checked against real documents, so that a cutoff of
 80 or 90% means something. None of the five has one.
 
 ### What research says about accuracy
 
 - **Small untuned models are weak at this.** Qwen3.5-2B as released got 0.28-0.45 document F1 on three test sets. The
-  same model fine-tuned got 0.75-0.93 (arXiv 2611.22382). docintel runs Qwen3.5-4B, untuned. This is the main risk, so
+  same model fine-tuned got 0.75-0.93 (arXiv 2611.22382). Lexer Studio runs Qwen3.5-4B, untuned. This is the main risk, so
   accuracy is measured before any API or page is built.
 - **Show the model few pages at a time.** Asking about several page breaks in one call saves calls, but accuracy falls
   as the window grows. On form-heavy files one hosted model fell from 0.97 at 2 pages to 0.80 at 5 and 0.62 at 10
@@ -199,7 +199,7 @@ Each fact stands in one place. A list of page numbers, a page count or a list of
 | `partial` | Done, but some pages could not be read. Their `score` is null | None |
 | `failed` | Nothing was produced: see `error` | `failed` |
 
-There is no `cancelled`: docintel has no endpoint that cancels a job. Deleting the document stops its split and
+There is no `cancelled`: Lexer Studio has no endpoint that cancels a job. Deleting the document stops its split and
 removes it.
 
 **Segment**
@@ -321,10 +321,10 @@ page,category,document,confidence,score
 
 ### Beta endpoint differences
 
-docintel has one endpoint and no beta. Changes in behaviour show in `splitter_version`. For someone moving from
+Lexer Studio has one endpoint and no beta. Changes in behaviour show in `splitter_version`. For someone moving from
 LlamaParse, whose beta and stable endpoints differ:
 
-| | LlamaParse beta | LlamaParse stable | docintel |
+| | LlamaParse beta | LlamaParse stable | Lexer Studio |
 |---|---|---|---|
 | Path | `/api/v1/beta/split/jobs` | `/api/v1/split/jobs` | `/v1/split`, `/v1/splits/{id}` |
 | Input | `document_input: {type: "file_id", value}` | `file_input`: a file or a parse job | `document_id`; the parse is always reused |
@@ -385,8 +385,8 @@ How each step was chosen and measured is in `docs/m6-eval.md`. Until 2026-12-26 
 alone.
 
 **The model** is Qwen3.5-27B in FP8 (Apache 2.0), untrained, alone on an H100, in a Modal app of its own,
-`docintel-split`. The engine before ran on a GPU of 48 GB, which has not been tried with the reasoning. The 4B of
-`docintel-models` keeps answering, extracting and reading figures. Like that server, this one belongs to docintel and
+`lexer-studio-split`. The engine before ran on a GPU of 48 GB, which has not been tried with the reasoning. The 4B of
+`lexer-studio-models` keeps answering, extracting and reading figures. Like that server, this one belongs to Lexer Studio and
 logs no requests.
 
 **Page pictures** are the page images the parse stored, shrunk to 1,024 pixels on the longer side, or 640 in the windows
@@ -461,11 +461,11 @@ changes tested"). It only adds questions to the engine's own, so neither the API
 |---|---|---|
 | 0 | **Contract.** SPEC changes from §7 | Done 2026-12-23: SPEC.md rev 4.3 |
 | 1 | **Test set and scorer.** Label the files, join the single ones into the tuning half (§6), `tools/eval_split.py` | The user has checked every label. The scorer gives 100% on the labels themselves and the expected figure on a made-up wrong answer. **2026-12-23: the scorer is done. The first 69 labels are final. Of the 248 added later, 214 wait for the user's check (90 tuning, 124 checking)** |
-| 2 | **Engine and measurement.** `docintel/split/`: page text, breaks, categories, scores. Try windows of 2, 3 and 5, then page images if needed, on the tuning half only. Then run the checking half once | Results in `docs/m6-eval.md`. **Gate: D11's bar on the checking half.** 2026-12-23: 76.9% on the tuning half (113 of 147, provisional labels) after prompt tuning and page images, so under the bar. The checking half has not run |
+| 2 | **Engine and measurement.** `lexer_studio/split/`: page text, breaks, categories, scores. Try windows of 2, 3 and 5, then page images if needed, on the tuning half only. Then run the checking half once | Results in `docs/m6-eval.md`. **Gate: D11's bar on the checking half.** 2026-12-23: 76.9% on the tuning half (113 of 147, provisional labels) after prompt tuning and page images, so under the bar. The checking half has not run |
 | 3 | **Fine-tuning, only if the gate fails** (D12). Needed: the tuning half can't reach the bar without it. Plan and results in `docs/m6-finetune-plan.md`. **2026-12-24: 120 of 147 after three runs for the page breaks, whose adapter is in the engine. With a second adapter for the category question, taught by a larger model: 125 of 147 (85.0%), exactly the bar. 2026-12-25: the checking half misses it, 116 of 170 (68.2%); the untrained 27B gets 132 (77.6%). Over all 23 bundles, 317 documents, the 27B gets 251 (79.2%) from text and 271 (85.5%) with page pictures for every question, 270 needed. The user chose that version, and the engine is rebuilt around it, without the adapters. 2026-12-26: it misses the gate on 10 new bundles, 40 of 74 (54.1%). The user's target is now 70 of the 74. The same day a test version that reasons over notes on the whole file gets 68, but on the old checking bundles 127 of 170 against the engine's 149 (`docs/m6-eval.md`, "The wide view"). It isn't in the engine. 2026-12-27: with the engine's page answers added it draws level on the 23 older bundles, 271 of 317 against 273, and gets 68 of 74 on the new ones: 339 of 391 in all, against the engine's 313. The same day the user had it built into the engine, checked on the stored answers of all 33 bundles without a server. On ten fresh bundles it then got 33 of 49 (67.3%), 42 needed, so the gate is missed again. Two faults behind 10 of the 16 misses are fixed since; the file they spoiled gets 12 of 12 live, and all 43 bundles together 383 of 440 (87.0%). A fair check needs fresh bundles. The user wants the accuracy settled before phases 4 to 6** | The same gate, on the same checking half |
 | 4 | **Job and API.** `splits` table, `split` job, the three endpoints, deletion | API tests pass; a split on a local server matches the engine's own output |
 | 5 | **Studio.** The form and the result page | Checked in the browser with a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running. Both files hold every page once and agree with the screen; the CSV opens in Excel with accented names intact |
-| 6 | **Deploy and check live** | One bundle split on the live server gives the same segments as locally, and the document's deletion removes its split. First: Split's own model server (`docintel/gpu/split_app.py`) is deployed, with the user's own yes, and its URL set on the host. The live model server stays as it is |
+| 6 | **Deploy and check live** | One bundle split on the live server gives the same segments as locally, and the document's deletion removes its split. First: Split's own model server (`lexer_studio/gpu/split_app.py`) is deployed, with the user's own yes, and its URL set on the host. The live model server stays as it is |
 
 **What phase 4 touches**
 - `db.py`: `splits(id, org_id, document_id, parse_result_id, job_id, status, identity, categories jsonb,
@@ -474,9 +474,9 @@ changes tested"). It only adds questions to the engine's own, so neither the API
   result file.
 - `jobs.py`: `split` joins `MODEL_BOUND_KINDS` and waits for the final parse as `extract` does.
 - `compose.yaml`: the second worker runs `--kinds index,extract`. Without `split` there, splits wait behind parses.
-  `DOCINTEL_SPLIT_URL` goes in the shared settings.
+  `LEXER_STUDIO_SPLIT_URL` goes in the shared settings.
 - **Waiting for the model:** the 27B sleeps when idle and takes about two minutes to start, answering 503 meanwhile. The
-  job has to wait for it without using up its attempts. The supervisor looks after `docintel-models` only.
+  job has to wait for it without using up its attempts. The supervisor looks after `lexer-studio-models` only.
 - `processes.py`: a document with a split running counts as busy.
 - `deletion.py`: `PURGERS` gains the split rows. Categories are the user's words, so they go with the document (48 h
   after its first parse, like everything else) and never appear in logs.
@@ -509,7 +509,7 @@ right (85.0%), but only 116 of 170 checking documents (68.2%). The engine no lon
 - **Always as counts, not only percentages.** With 170 documents in the checking half, 145 right pass the 85% test and
   144 fail it. If 120 segments score 0.90 or more, 6 mistakes pass the 95% test and 7 fail it. The figure is a guide,
   not proof.
-- **Labels never come from docintel's own parser or model.** They are made from the page images.
+- **Labels never come from Lexer Studio's own parser or model.** They are made from the page images.
 - **Bundles are parsed as a job parses them,** the figures read on the model server included. Without that step, 5 of
   the 166 tuning pages parsed first had no text at all, though none is blank: the parser took each for one picture.
 
@@ -535,7 +535,7 @@ webhooks.
    Claude suggested a first set, which was then revised in the label file. The 16 bundles labelled later that day have
    Claude's own categories, not yet checked.
 2. **Nothing confidential among them.** Claude drafts the labels from the page images, which go to Anthropic, a hosted
-   service (the user's choice, 2026-12-23). docintel itself sends documents only to its own model servers. A
+   service (the user's choice, 2026-12-23). Lexer Studio itself sends documents only to its own model servers. A
    confidential bundle is left out, redacted, or labelled by the user.
 3. **A check of every drafted label** before anything is measured. The first 69 are final (2026-12-23). Of the 248 added
    later that day, the user has checked board-18 and agreed with the 11 open questions. They confirmed the rest on

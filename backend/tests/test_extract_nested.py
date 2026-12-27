@@ -7,8 +7,8 @@ import math
 
 import pytest
 
-from docintel.extract import lists
-from docintel.extract.lists import (
+from lexer_studio.extract import lists
+from lexer_studio.extract.lists import (
     INSTRUCTION,
     NESTED_INSTRUCTION,
     NESTED_REPLY_TOKENS,
@@ -19,15 +19,15 @@ from docintel.extract.lists import (
     parse_mapping,
     read_text_list,
 )
-from docintel.extract.nested import (
+from lexer_studio.extract.nested import (
     outer_only,
     read_by_parent,
     read_nested_table_list,
     split_cell,
     strategy,
 )
-from docintel.extract.schema import compile_schema
-from docintel.extract.tables import logical_tables
+from lexer_studio.extract.schema import compile_schema
+from lexer_studio.extract.tables import logical_tables
 from tests.test_extract_lists import (
     array_of,
     block,
@@ -38,6 +38,8 @@ from tests.test_extract_lists import (
     reply,
     tbl,
 )
+
+pytestmark = pytest.mark.usefixtures("model_server")  # it counts the tokens
 
 # --- schemas and documents ------------------------------------------------------------------------------------------
 

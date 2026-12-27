@@ -2,7 +2,7 @@
 
 import pytest
 
-from docintel.split.numbering import PageNumbers
+from lexer_studio.split.numbering import PageNumbers
 
 
 def carries_on(texts: list[str]) -> list[bool]:

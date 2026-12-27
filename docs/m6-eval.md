@@ -34,7 +34,7 @@ against a made-up model.
 among scores of 0.90 or more (85.1%, bar 95%). See "The checking half" below. **Since then the engine uses the untrained
 27B with page pictures:** 147 of 170 on the same bundles, which no longer count as a fair check.
 
-**Model server:** the dev copy `docintel-models-dev`, never production: same image, models and flags, one container.
+**Model server:** the dev copy `lexer-studio-models-dev`, never production: same image, models and flags, one container.
 **Parse:** each bundle parsed once as a job parses it, the figures read on the model server included, and cached.
 
 ## Result so far: under the bar (2026-12-23)
@@ -89,7 +89,7 @@ the chance that a real start gets a higher probability than a page inside a docu
 - In the engine the average gives 126, not 128. Its prompts also tell the model never to follow instructions found on a
   page, and its page-number rule is stricter about dates.
 
-**Page-number rule** (`docintel/split/numbering.py`): a page whose printed number carries on from a page before it
+**Page-number rule** (`lexer_studio/split/numbering.py`): a page whose printed number carries on from a page before it
 belongs to the same document. It settled 284 of the 386 pages inside a document and joined no two documents. A numbering
 stamped on the whole file is ignored. "4/12" alone is taken for a date. The rule was written on this half, so the
 checking half is its first fair test.
@@ -447,7 +447,7 @@ most 2 US dollars. Its settings were frozen on the older bundles before the run 
 
 ## In the engine (2026-12-27)
 
-The user chose to build the reasoning with the engine's page answers into the engine (`docintel/split/run.py` and
+The user chose to build the reasoning with the engine's page answers into the engine (`lexer_studio/split/run.py` and
 `outline.py`). "Today's engine" in the sections above is the version before it.
 
 **Checked without a server.** The new engine ran over all 33 bundles against the stored answers. Its 126 requests for

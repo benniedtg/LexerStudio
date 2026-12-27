@@ -26,7 +26,7 @@ documents. **Only the three break questions are trained. The category question s
 ## 2. Training data
 
 An example is one of the engine's three break questions with its one-letter answer. The answer comes from where one
-file ends and the next begins, never from docintel's parser or model. The user's files are never trained on.
+file ends and the next begins, never from Lexer Studio's parser or model. The user's files are never trained on.
 
 | Source | What it adds | Size to use | Licence |
 |---|---|---|---|
@@ -35,7 +35,7 @@ file ends and the next begins, never from docintel's parser or model. The user's
 
 Left out: Amazon's DocSplit (CC BY-NC) and the two UCSF and web PDF collections marked "other".
 
-- **Same input as in use.** The pages go through docintel's parser and `page_texts`, so the model trains on the text it
+- **Same input as in use.** The pages go through Lexer Studio's parser and `page_texts`, so the model trains on the text it
   will see.
 - **Only pages the model is asked about.** Pages settled by the page-number rule are dropped.
 - **Hard cases on purpose.** Inside a document: second pages, last pages, appendices, pages with little text. Between
@@ -50,7 +50,7 @@ container with no secrets, and never on the Mac or the VPS. Only plain page text
 ## 3. Training
 
 A LoRA adapter for `Qwen/Qwen3.5-4B` (Apache 2.0) at the revision we serve. Rank 16, one pass over the data, on one A100
-40 GB in a separate Modal app, `docintel-split-train`. The adapter covers the language layers, including the
+40 GB in a separate Modal app, `lexer-studio-split-train`. The adapter covers the language layers, including the
 linear-attention ones, and not the vision part. At most three training runs, chosen by the tuning half.
 
 **Serving.** In vLLM 0.32.0, the version we run, the model's class supports LoRA (`SupportsLoRA`, checked in its
@@ -197,7 +197,7 @@ spoils two documents and an invented one spoils one.
 - More steps, other strengths and blends all end at 117 to 120. More of the same training is not expected to help.
 - 90 labels of this half are still unchecked. 5 of the 27 misses are in the bundles that hold them.
 
-**In the engine** (`docintel/split/run.py`): step 400 at quarter strength (`r3-400-a8`), which the model server holds
+**In the engine** (`lexer_studio/split/run.py`): step 400 at quarter strength (`r3-400-a8`), which the model server holds
 under the name `split-breaks`. Its scale (1.806) and shift (2.185) are fitted on all twelve bundles; with any one bundle
 left out, the cut moves only between -1.40 and -1.79. The engine itself gets 119 of 147 right and 64 of 65 among scores
 of 0.90 or more. It has seen these bundles while fitting, so this run checks the code and is not a new measurement.
@@ -260,7 +260,7 @@ to the 27B's.
 - **More steps and other strengths change nothing.** With today's page breaks, perfect categories would give 132. Most
   of what is left are page breaks.
 
-**In the engine** (`docintel/split/run.py`): step 200 at full strength (`k1-200`), which the model server holds under
+**In the engine** (`lexer_studio/split/run.py`): step 200 at full strength (`k1-200`), which the model server holds under
 the name `split-categories`. The engine itself passes the tuning half: 125 of 147 right, and 74 of 76 among scores of
 0.90 or more (97.4%), at 0.37 s a page. The cutoff of the page breaks was fitted on these bundles, so this checks the
 code and is not a new measurement. Board-18 holds 13 of the 22 misses; without it, 113 of 122 are right (92.6%).

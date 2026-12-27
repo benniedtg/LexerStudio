@@ -2,8 +2,8 @@
 
 import math
 
-from docintel.schema import ChartData, TableCell
-from docintel.split.pages import PageTexts
+from lexer_studio.schema import ChartData, TableCell
+from lexer_studio.split.pages import PageTexts
 from tests.test_chunking import block, response
 
 PAGE_TOKENS, TOKENS_PER_CHAR, TABLE_TOKENS_PER_CHAR = (

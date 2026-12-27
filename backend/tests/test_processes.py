@@ -9,12 +9,12 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import OperationalError
 
-from docintel import deletion, jobs, processes, worker
-from docintel.config import settings
-from docintel.db import Document, Extraction, Job, ParseResult, Process, SessionLocal, new_id
-from docintel.errors import ErrorCode
-from docintel.extract.schema import SchemaError, SchemaIssue
-from docintel.storage import attempt_key, storage
+from lexer_studio import deletion, jobs, processes, worker
+from lexer_studio.config import settings
+from lexer_studio.db import Document, Extraction, Job, ParseResult, Process, SessionLocal, new_id
+from lexer_studio.errors import ErrorCode
+from lexer_studio.extract.schema import SchemaError, SchemaIssue
+from lexer_studio.storage import attempt_key, storage
 from tests.conftest import auth, inline_converter
 from tests.fixtures.make_fixtures import OUT
 from tests.test_extract_e2e import SCHEMA, set_state
@@ -273,7 +273,7 @@ def test_lost_or_deleted_writer_must_stop_before_advancing(client, session, orgs
 
 
 def test_twenty_extract_records_keep_one_schema_and_separate_evidence(client, orgs, model_server, monkeypatch):
-    from docintel import api
+    from lexer_studio import api
 
     key, _ = orgs
     compiled = 0
@@ -347,7 +347,7 @@ def test_reconcile_fails_the_item_that_cannot_start_and_skips_database_errors(cl
 def test_extract_uses_the_current_compiler_and_model_and_fails_an_invalid_schema(
     client, session, orgs, model_server, monkeypatch,
 ):
-    from docintel.extract import identity, schema
+    from lexer_studio.extract import identity, schema
 
     key, _ = orgs
     model_server.reply = lambda body: reply_for(body, GOOD)
@@ -442,7 +442,7 @@ def test_process_rejects_more_than_the_document_limit(client, session, orgs):
 
 
 def test_export_marks_an_unreadable_item_instead_of_truncating(client, session, orgs, monkeypatch):
-    from docintel import api
+    from lexer_studio import api
 
     key, _ = orgs
     a, b = documents(client, key, "digital.pdf", "scanned.png")
@@ -464,3 +464,38 @@ def test_export_marks_an_unreadable_item_instead_of_truncating(client, session, 
     assert broken["document_id"] == a and broken["result"] is None
     assert broken["error"] == {"code": ErrorCode.INTERNAL, "message": "The result could not be read."}
     assert healthy["document_id"] == b and healthy["result"]["document_id"] == b
+
+
+def test_the_document_list_says_which_process_ran_last(client, session, orgs, model_server):
+    """Studio opens a document on the result of its last process, so a finished extract isn't shown as a parse."""
+    key, _ = orgs
+    model_server.reply = lambda body: reply_for(body, GOOD)
+    a, b = documents(client, key, "digital.pdf", "tables.pdf")
+
+    def last():
+        listed = client.get("/v1/documents", headers=auth(key)).json()["documents"]
+        return {d["id"]: d["last_process"] for d in listed}
+
+    def parse(doc_id):
+        assert client.post(f"/v1/documents/{doc_id}/parse", headers=auth(key)).status_code == 202
+
+    assert last() == {a: "parse", b: "parse"}  # uploaded only
+
+    process = start(client, key, [a], kind="extract").json()
+    assert last() == {a: "extract", b: "parse"}  # its parse has not finished, so it has no extraction yet
+    publish(claim(["parse"]))
+    processes.reconcile()
+    worker.process(claim(["extract"]), None)
+    processes.reconcile()
+    assert status(client, key, process)["items"][0]["status"] == "succeeded"
+    assert last() == {a: "extract", b: "parse"}
+
+    parse(b)
+    publish(claim(["parse"]))
+    assert last() == {a: "extract", b: "parse"}
+    body = {"document_id": b, "schema": SCHEMA}
+    assert client.post("/v1/extract", headers=auth(key), json=body).status_code == 202
+    assert last() == {a: "extract", b: "extract"}
+
+    parse(a)
+    assert last() == {a: "parse", b: "extract"}  # parsed again since

@@ -1,6 +1,6 @@
 """Splitting a PDF into its documents (M6): the run mode and the scorer (docs/m6-plan.md §6).
 
-usage (from backend/; --run needs DOCINTEL_SPLIT_URL and DOCINTEL_MODEL_API_KEY exported, and the VLM's settings too for
+usage (from backend/; --run needs LEXER_STUDIO_SPLIT_URL and LEXER_STUDIO_MODEL_API_KEY exported, and the VLM's settings too for
 a bundle not parsed yet, see docs/model-server.md):
   uv run python tools/eval_split.py --half tuning|checking|gate --results DIR [--run] [--bundles DIR]
 
@@ -25,7 +25,7 @@ Measures, as counts:
   breaks      page breaks the labels have, those missed, and those invented
   high pages  pages scoring CUT or more, and how many have the right category and the right break before them
 
-Only bundle names and numbers are printed, never document text. The scorer imports nothing from docintel, so it stays
+Only bundle names and numbers are printed, never document text. The scorer imports nothing from lexer_studio, so it stays
 independent of what it measures; only --run does.
 """
 
@@ -63,8 +63,8 @@ def load_half(root: Path, half: str) -> dict[str, dict]:
 
 def base_parse(pdf: Path):
     """(the parse before the model server, whether it was made now). Its PDF and page images stay in PARSES/work."""
-    from docintel.parse import ingest
-    from docintel.parse.pipeline import parse_document
+    from lexer_studio.parse import ingest
+    from lexer_studio.parse.pipeline import parse_document
     from tools.eval_extract import cached_parse
 
     def parse(path: Path):
@@ -81,9 +81,9 @@ def base_parse(pdf: Path):
 
 def final_parse(pdf: Path):
     """The parse a split job would read."""
-    from docintel.parse import vlm_pass
-    from docintel.parse.budget import Deadline
-    from docintel.schema import EnhanceConfig, ParseResponse
+    from lexer_studio.parse import vlm_pass
+    from lexer_studio.parse.budget import Deadline
+    from lexer_studio.schema import EnhanceConfig, ParseResponse
 
     response, new = base_parse(pdf)
     kept = PARSES / "final" / f"{pdf.stem}.json"
@@ -102,8 +102,8 @@ def final_parse(pdf: Path):
 
 def wake_split_server() -> None:
     """Split's server sleeps when idle and takes minutes to start."""
-    from docintel.config import settings
-    from docintel.gpu import models
+    from lexer_studio.config import settings
+    from lexer_studio.gpu import models
 
     give_up = time.monotonic() + settings.vlm_wait_s
     while True:
@@ -122,10 +122,10 @@ def run_half(files: dict[str, dict], results: Path) -> None:
     """Split each bundle that has no result yet."""
     from tools.eval_search import EVAL_DB
 
-    os.environ["DOCINTEL_DATABASE_URL"] = EVAL_DB  # before docintel reads its settings; nothing here opens it
-    os.environ["DOCINTEL_STORAGE_DIR"] = str(PARSES / "storage")
-    from docintel.split.result import Category
-    from docintel.split.run import Splitter
+    os.environ["LEXER_STUDIO_DATABASE_URL"] = EVAL_DB  # before lexer_studio reads its settings; nothing here opens it
+    os.environ["LEXER_STUDIO_STORAGE_DIR"] = str(PARSES / "storage")
+    from lexer_studio.split.result import Category
+    from lexer_studio.split.run import Splitter
 
     results.mkdir(parents=True, exist_ok=True)
     waiting = {name: entry for name, entry in files.items() if not (results / name).with_suffix(".json").exists()}

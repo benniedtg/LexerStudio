@@ -6,10 +6,10 @@ from itertools import pairwise
 
 import pytest
 
-from docintel.gpu import models
-from docintel.split.notes import NO_NOTE, PAGES_FOLLOW, Note, PageNotes
-from docintel.split.outline import Outline
-from docintel.split.result import Category
+from lexer_studio.gpu import models
+from lexer_studio.split.notes import NO_NOTE, PAGES_FOLLOW, Note, PageNotes
+from lexer_studio.split.outline import Outline
+from lexer_studio.split.result import Category
 
 MEMO = [Category("Memo", "A memo")]
 
