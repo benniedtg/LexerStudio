@@ -105,7 +105,7 @@ def file_prefix(response: ParseResponse, filename: str, path: str | None) -> str
 
 
 # What makes a chunk set the one a document's settings call for, besides its parse result: the columns, and their
-# values for given settings, and for a set already stored (identity_of). find_set, serving_sets and the notebook
+# values for given settings, and for a set already stored (identity_of). find_set, ServingSets and the notebook
 # status query all use them, so the rule lives here only. The file context joins as present or not: for a given
 # result and document its text never differs.
 IDENTITY_COLUMNS = (
@@ -335,10 +335,10 @@ def _index(session: Session, job: jobs.ClaimedJob, lost: threading.Event, starte
 def _indexed(session: Session, document_id: str) -> None:
     """The document has a chunk set for its settings: a notebook's file records the configuration it serves, and a
     replacement takes its path. The job has succeeded either way, so a failure here is logged, not the job's."""
-    from lexer_studio import notebooks  # here, not at the top: notebooks imports this module
+    from lexer_studio.notebooks.replacements import Replacements  # here, not at the top: it imports this module
 
     try:
-        notebooks.index_finished(session, document_id)
+        Replacements(session).index_finished(document_id)
     except Exception as e:  # noqa: BLE001 (the message could hold document text)
         session.rollback()
         log.error("document %s: notebook update failed: %s", document_id, type(e).__name__)

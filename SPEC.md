@@ -1515,6 +1515,8 @@ lexer-studio/
                       handwriting/; M3: eval_extract, extract_labels)
   backend/lexer_studio/extract/   M3: the schema compiler, the document view and context, the model calls, and the
                       value checks
+  backend/lexer_studio/notebooks/   notebooks and their files, tags, filters, search, conversations and chat, one
+                      class or small family of classes to a file
   backend/lexer_studio/gpu/   the GPU provider and the connections to it: the Modal apps for parsing and for the
                       models, the worker's parse client, the model client, the supervisor and its state
   web/                Next.js Studio

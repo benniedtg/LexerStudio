@@ -6,9 +6,13 @@ import hashlib
 import pytest
 from sqlalchemy import event, func, select, update
 
-from lexer_studio import deletion, notebooks
+from lexer_studio import deletion
+from lexer_studio.auth import Caller
 from lexer_studio.config import settings
 from lexer_studio.db import ChunkSet, Deletion, Document, Job, Notebook, engine
+from lexer_studio.notebooks.removal import NotebookRemoval
+from lexer_studio.notebooks.replacements import Replacements
+from lexer_studio.notebooks.search import ServingSets
 from tests.conftest import auth, work_one
 from tests.fixtures.make_fixtures import OUT, ground_truth
 from tests.test_notebooks import _add, _counts, _file, _files, _janitor, _jobs, _notebook, _org_id
@@ -83,7 +87,7 @@ def test_replacing_a_file_never_leaves_its_path_without_a_serving_set(client, or
     notebook_id = _notebook(client, key)
     old = _ready(client, key, notebook_id)["document_id"]
     org_id = _org_id(session)
-    assert set(notebooks.serving_sets(session, org_id, [old])) == {old}
+    assert set(ServingSets(session, org_id).of([old])) == {old}
 
     r = _replace(client, key, notebook_id)  # a different file at the same path
     assert r.status_code == 202 and r.json()["job"]["kind"] == "parse"
@@ -98,12 +102,12 @@ def test_replacing_a_file_never_leaves_its_path_without_a_serving_set(client, or
     work_one()  # the replacement's parse
     mid = _file_at(client, key, notebook_id)
     assert (mid["document_id"], mid["status"], mid["replacement"]["status"]) == (old, "updating", "indexing")
-    assert set(notebooks.serving_sets(session, org_id, [old])) == {old}
+    assert set(ServingSets(session, org_id).of([old])) == {old}
 
     work_one()  # its index job: the swap
     done = _files(client, key, notebook_id)
     assert [(f["document_id"], f["status"], f["replacement"]) for f in done] == [(new, "ready", None)]
-    assert set(notebooks.serving_sets(session, org_id, [new])) == {new}
+    assert set(ServingSets(session, org_id).of([new])) == {new}
     assert _doc(session, new).replaces_id is None and _doc(session, new).notebook_config_version == 1
     assert _doc(session, old).lifecycle == "deleting"
     assert session.scalar(select(Deletion.status).where(Deletion.document_id == old)) == "pending"
@@ -118,7 +122,7 @@ def test_a_swap_clears_the_pointer_when_the_old_file_is_already_going(client, or
     notebook_id = _notebook(client, key)
     old = _ready(client, key, notebook_id)["document_id"]
     new = _replace(client, key, notebook_id).json()["file"]["replacement"]["document_id"]
-    deletion.request(session, notebooks.Caller(org_id=_org_id(session), key_id="k", scopes=frozenset()), old)
+    deletion.request(session, Caller(org_id=_org_id(session), key_id="k", scopes=frozenset()), old)
     work_one()
     work_one()
     assert _doc(session, new).replaces_id is None
@@ -164,7 +168,7 @@ def test_a_failed_replacement_leaves_the_old_file_current_and_shows_the_failure(
     assert file["replacement"] == {"document_id": failed_id, "status": "failed", "job_id": job.id, "error_code": "corrupt"}
     assert file["update_error"] == {"document_id": failed_id, "job_id": job.id, "error_code": "corrupt"}
     assert _counts(client, key, notebook_id) == {"ready": 1}
-    assert set(notebooks.serving_sets(session, _org_id(session), [old])) == {old}
+    assert set(ServingSets(session, _org_id(session)).of([old])) == {old}
 
     again = _replace(client, key, notebook_id)  # the same bytes again: a retry, not a no-op
     assert again.status_code == 202
@@ -209,7 +213,7 @@ def test_deleting_a_notebook_deletes_pending_replacements_too(client, orgs, sess
     assert r.json()["files_remaining"] == 2
     assert {d.lifecycle for d in session.scalars(select(Document))} == {"deleting"}
     _janitor()
-    assert notebooks.remove_deleted(session) == 1
+    assert NotebookRemoval(session).finish() == 1
     assert session.scalar(select(func.count()).select_from(Document)) == 0
 
 
@@ -357,7 +361,7 @@ def test_a_retrieval_change_reindexes_and_the_old_set_keeps_serving(client, orgs
     notebook_id = _notebook(client, key)
     doc_id = _ready(client, key, notebook_id)["document_id"]
     org_id = _org_id(session)
-    old_set = notebooks.serving_sets(session, org_id, [doc_id])[doc_id].id
+    old_set = ServingSets(session, org_id).of([doc_id])[doc_id].id
     before = {j.id for j in session.scalars(select(Job))}
 
     r = _patch(client, key, notebook_id, config={"retrieval": {"chunking": {"size": 500}, "table_summaries": False}})
@@ -369,12 +373,12 @@ def test_a_retrieval_change_reindexes_and_the_old_set_keeps_serving(client, orgs
     file = _files(client, key, notebook_id)[0]
     assert (file["status"], file["update_error"]) == ("updating", None)
     assert _counts(client, key, notebook_id) == {"updating": 1}
-    assert notebooks.serving_sets(session, org_id, [doc_id])[doc_id].id == old_set  # the old set serves meanwhile
+    assert ServingSets(session, org_id).of([doc_id])[doc_id].id == old_set  # the old set serves meanwhile
 
     work_one()
     assert _doc(session, doc_id).notebook_config_version == 2
     assert _files(client, key, notebook_id)[0]["status"] == "ready"
-    new_set = notebooks.serving_sets(session, org_id, [doc_id])[doc_id]
+    new_set = ServingSets(session, org_id).of([doc_id])[doc_id]
     assert new_set.id != old_set and new_set.chunk_size == 500
     assert session.scalar(select(func.count()).select_from(ChunkSet)) == 2
 
@@ -503,15 +507,15 @@ def test_serving_sets_fall_back_to_the_newest_set_while_the_matching_one_is_miss
     ready = _ready(client, key, notebook_id, "a.pdf")["document_id"]
     unindexed = _file(client, key, notebook_id, "b.pdf", name="handbook.pdf")["document_id"]
     org_id = _org_id(session)
-    serving = notebooks.serving_sets(session, org_id, [ready, unindexed, "doc_unknown"])
+    serving = ServingSets(session, org_id).of([ready, unindexed, "doc_unknown"])
     assert set(serving) == {ready}  # a document with no set is absent
     old = serving[ready]
 
     retrieval = {**_doc(session, ready).retrieval, "chunking": {"mode": "variable", "size": 500}}
     session.execute(update(Document).where(Document.id == ready).values(retrieval=retrieval))  # no set for these yet
     session.commit()
-    assert notebooks.serving_sets(session, org_id, [ready])[ready].id == old.id
-    assert notebooks.serving_sets(session, "org_other", [ready]) == {}  # another organization's documents are not served
+    assert ServingSets(session, org_id).of([ready])[ready].id == old.id
+    assert ServingSets(session, "org_other").of([ready]) == {}  # another organization's documents are not served
 
 
 def test_serving_sets_prefer_the_set_for_the_current_settings_and_use_few_queries(client, orgs, session, model_server):
@@ -523,13 +527,13 @@ def test_serving_sets_prefer_the_set_for_the_current_settings_and_use_few_querie
     work_one()  # both re-indexed
     org_id = _org_id(session)
     sets = {}
-    assert _queries(lambda: sets.update(notebooks.serving_sets(session, org_id, ids))) == 2
+    assert _queries(lambda: sets.update(ServingSets(session, org_id).of(ids))) == 2
     assert {s.chunk_size for s in sets.values()} == {500} and set(sets) == set(ids)
     # The newest set is not the one for the settings once they change back to 1000.
     session.execute(update(Document).where(Document.id == ids[0]).values(
         retrieval={**_doc(session, ids[0]).retrieval, "chunking": {"mode": "variable", "size": 1000}}))
     session.commit()
-    assert notebooks.serving_sets(session, org_id, ids[:1])[ids[0]].chunk_size == 1000
+    assert ServingSets(session, org_id).of(ids[:1])[ids[0]].chunk_size == 1000
 
 
 # --- review fixes: stray pending files, missed swaps, the folder as truth --------------------------------------
@@ -539,14 +543,14 @@ def _unswapped(client, key, notebook_id, monkeypatch, name="handbook.pdf") -> st
     """A pending replacement with its chunk set built but not swapped in (the hook did not run)."""
     new = _replace(client, key, notebook_id, name).json()["file"]["replacement"]["document_id"]
     with monkeypatch.context() as m:
-        m.setattr(notebooks, "index_finished", lambda *args: None)
+        m.setattr(Replacements, "index_finished", lambda *args: None)
         work_one()
         work_one()
     return new
 
 
 def _caller(session):
-    return notebooks.Caller(org_id=_org_id(session), key_id="k", scopes=frozenset())
+    return Caller(org_id=_org_id(session), key_id="k", scopes=frozenset())
 
 
 def test_deleting_a_current_file_by_the_documents_api_deletes_its_pending_replacement(client, orgs, session):
@@ -629,7 +633,7 @@ def test_the_janitor_finishes_a_swap_that_was_missed(client, orgs, session, mode
     _file(client, key, notebook_id, "b.pdf")
     other = _replace(client, key, notebook_id, "ledger.pdf", "b.pdf")  # a replacement still being parsed is left alone
     assert other.status_code == 202
-    assert notebooks.finish_missed_swaps(session) == 1
+    assert Replacements(session).finish_missed() == 1
     deletion._sweep_notebooks()
     assert _doc(session, new).replaces_id is None and _doc(session, old).lifecycle == "deleting"
     assert _file_at(client, key, notebook_id)["document_id"] == new
@@ -643,7 +647,7 @@ def test_a_superseded_pending_whose_index_ends_later_does_not_swap(client, orgs,
     first = _unswapped(client, key, notebook_id, monkeypatch)
     second = _replace(client, key, notebook_id, "ledger.pdf").json()["file"]["replacement"]["document_id"]
     assert _doc(session, first).lifecycle == "deleting"
-    notebooks.index_finished(session, first)  # its job ended after the deletion was requested
+    Replacements(session).index_finished(first)  # its job ended after the deletion was requested
     assert _doc(session, old).lifecycle == "active" and _doc(session, first).replaces_id == old
     file = _files(client, key, notebook_id)[0]
     assert (file["document_id"], file["replacement"]["document_id"]) == (old, second)
@@ -661,7 +665,7 @@ def test_a_swap_deletes_the_replacement_when_another_file_holds_the_path(client,
     )
     session.add(taker)
     session.commit()
-    notebooks.index_finished(session, new)
+    Replacements(session).index_finished(new)
     assert _doc(session, new).lifecycle == "deleting" and _doc(session, new).replaces_id == old
     assert _doc(session, "doc_taker").lifecycle == "active"
 
@@ -707,9 +711,9 @@ def test_serving_sets_skip_deleting_documents_and_sets_of_another_model(client, 
     gone = _ready(client, key, notebook_id, "b.pdf", "handbook.pdf")["document_id"]
     org_id = _org_id(session)
     client.delete(f"/v1/notebooks/{notebook_id}/files/{gone}", headers=auth(key))
-    assert set(notebooks.serving_sets(session, org_id, [kept, gone])) == {kept}
+    assert set(ServingSets(session, org_id).of([kept, gone])) == {kept}
     monkeypatch.setattr(settings, "embedding_model", "another-model")  # the stored sets are from the old one
-    assert notebooks.serving_sets(session, org_id, [kept]) == {}
+    assert ServingSets(session, org_id).of([kept]) == {}
 
 
 def test_status_counts_only_sets_search_can_serve(client, orgs, session, model_server, monkeypatch):
@@ -720,5 +724,5 @@ def test_status_counts_only_sets_search_can_serve(client, orgs, session, model_s
 
     monkeypatch.setattr(settings, "embedding_model", "another-model")  # the stored set is from the old one
 
-    assert notebooks.serving_sets(session, _org_id(session), [_file_at(client, key, notebook_id)["document_id"]]) == {}
+    assert ServingSets(session, _org_id(session)).of([_file_at(client, key, notebook_id)["document_id"]]) == {}
     assert _file_at(client, key, notebook_id)["status"] == "indexing"  # status and search agree: not ready

@@ -394,7 +394,7 @@ export interface ExtractionOut {
   instructions?: string | null;
 }
 
-// --- Notebooks (rev 4.2). Mirrors the notebook routes at the end of backend/lexer_studio/api.py, notebooks.py and chat.py.
+// --- Notebooks (rev 4.2). Mirrors the notebook routes at the end of backend/lexer_studio/api.py and the notebooks folder.
 
 export interface NotebookConfig {
   parsing: ParseConfig;

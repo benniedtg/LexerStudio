@@ -407,12 +407,14 @@ def _expire() -> int:
 
 
 def _sweep_notebooks() -> None:
-    from lexer_studio import notebooks  # here, not at the top: notebooks imports this module
+    # Here, not at the top: these import this module.
+    from lexer_studio.notebooks.removal import NotebookRemoval
+    from lexer_studio.notebooks.replacements import Replacements
 
     with SessionLocal() as session:
         try:
-            notebooks.remove_deleted(session)
-            notebooks.finish_missed_swaps(session)
+            NotebookRemoval(session).finish()
+            Replacements(session).finish_missed()
         except Exception as e:  # noqa: BLE001 (the next sweep tries again)
             session.rollback()
             log.warning("notebook sweep failed: %s", type(e).__name__)

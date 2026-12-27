@@ -308,7 +308,8 @@ Each phase is self-contained, ends with tests and a short result note here, and 
     - replacing a file never leaves its path unsearchable;
     - a config change re-processes every file once;
     - an unchanged re-upload enqueues nothing.
-- **Result N1–N2 (2026-12-16):** built in `backend/lexer_studio/notebooks.py`, the notebook routes in `api.py`, and hooks
+- **Result N1–N2 (2026-12-16):** built in `backend/lexer_studio/notebooks.py` (since 2026-12-27 the folder
+  `backend/lexer_studio/notebooks/`, one class or small family of classes to a file), the notebook routes in `api.py`, and hooks
   in `indexing.py` (title, swap, config version) and `deletion.py` (janitor sweep). Tests:
   `tests/test_notebooks.py` and `tests/test_notebook_sync.py`, 118 tests. The full suite passes: 2,414 passed, 1
   skipped, 1 expected failure. Each phase was reviewed and its findings fixed. Main ones:
@@ -372,7 +373,7 @@ Each phase is self-contained, ends with tests and a short result note here, and 
   - Done when: `eval_ask.py --notebook` gets answer accuracy ≥ 0.85 and the M2c abstain bars on the N3 set, follow-up
     questions are right after the rewrite (a scripted multi-turn set), and no message text reaches the logs.
   - **Result (2026-12-17):**
-    - Built: `backend/lexer_studio/chat.py`, the conversation and message routes, and `Conversation`/`Message` tables.
+    - Built: `backend/lexer_studio/chat.py` (now `notebooks/chat.py` and `notebooks/conversations.py`), the conversation and message routes, and `Conversation`/`Message` tables.
     - `answer.py` split so the generation, check and location steps take hits from many files. The per-document
       prompt is unchanged, and a test pins it.
     - Deletion: notebook and conversation ledger kinds, and conversations purged before the notebook row.
