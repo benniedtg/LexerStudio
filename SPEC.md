@@ -1,11 +1,12 @@
-# docintel v1 — Product & Technical Spec
+# Lexer Studio v1 — Product & Technical Spec
 
-Status: rev 4.2 · 2026-12-16 · Notebooks approved, not yet built (`docs/notebook-plan.md`).
+Status: rev 4.3 · 2026-12-27 · Split built, not live yet (`docs/m6-plan.md`).
+Rev 4.2 · 2026-12-16 · Notebooks approved and built (`docs/notebook-plan.md`).
 Rev 4.1 · 2026-12-04 · M3 approved; data schema refined at the user's request. The golden set and scorer
 are built (plan Phase 2); schema compilation is next.
 VLM enhance approved 2026-12-02 and in implementation. M2a approved 2026-11-03 and built. M2c
 approved 2026-11-17 and built 2026-11-19, with table summaries added 2026-12-01 (off by default). M2b approved
-2026-11-10 and on hold. Rev 3.8 (the model server on Modal) approved 2026-11-25. `docintel` is the working name.
+2026-11-10 and on hold. Rev 3.8 (the model server on Modal) approved 2026-11-25. The code uses `lexer_studio`; databases, the Compose project and the server's folders keep the earlier name, `docintel`.
 
 Rev 3: M2 becomes chunking and search (M2a) plus handwriting and VLM reading (M2b), with open-weight
 models on a GPU model server. The former M2–M5 become M3–M6. Research behind it:
@@ -62,9 +63,9 @@ Sections updated: §1, §2, §3, §4 (ParseResult), §5 (M2a, new M2c, M2b), §6
 
 Rev 3.8 (approved 2026-11-25): the model server moves from RunPod to Modal, which already runs the GPU parse
 service (`docs/parse-plan.md`), so one GPU vendor serves both.
-- **Service:** a Modal app of its own, `docintel-models`: one container on one GPU (an A10, else an L40S) runs the
+- **Service:** a Modal app of its own, `lexer-studio-models`: one container on one GPU (an A10, else an L40S) runs the
   same three vLLM processes, behind one HTTPS URL that sends each path to its model.
-- **Access:** Modal proxy auth. `DOCINTEL_MODEL_API_KEY` holds a proxy token, so there's no SSH tunnel, pinned host
+- **Access:** Modal proxy auth. `LEXER_STUDIO_MODEL_API_KEY` holds a proxy token, so there's no SSH tunnel, pinned host
   key or vLLM `--api-key`.
 - **On demand:** the supervisor, its states and its `503 model_server_starting` stay. It keeps a container up through
   Modal instead of creating pods: requests start the container and keep it, and a container nothing keeps stops on
@@ -76,7 +77,7 @@ service (`docs/parse-plan.md`), so one GPU vendor serves both.
 Sections updated: §3, §6, §9, §10 and §11. Plan: `docs/modal-models-plan.md`.
 
 Rev 3.9 (approved 2026-12-02) brings figure summaries from M2b and low-confidence re-reads from M6 into parsing.
-- The existing Qwen3.5-4B in `docintel-models` handles both. Figure summaries are on by default. The intended
+- The existing Qwen3.5-4B in `lexer-studio-models` handles both. Figure summaries are on by default. The intended
   default re-reads text, tables and figures, with each scope enabled only after its benchmark shows a gain.
 - A parse with enhancement enabled can expose its preliminary result while waiting for the VLM. Its final result
   waits for the pass to complete. An outage is handled by job retries.
@@ -108,7 +109,7 @@ the same day: groups pack whole top-level objects; one `COMPILER_VERSION` replac
 raw-schema limit counts compact JSON; `default: null` no longer warns; titles that only repeat their key are dropped.
 
 Rev 4.2 (approved 2026-12-16): notebooks, a folder of documents you chat with.
-- **Notebook:** a folder of files in docintel with one configuration (parse mode, enhancement, chunking, table
+- **Notebook:** a folder of files in Lexer Studio with one configuration (parse mode, enhancement, chunking, table
   summaries), chosen before its first file is parsed. Each file runs the existing parse and index jobs.
 - **In step:** a file is known by its path. An unchanged re-upload does nothing; new bytes replace the file once
   their index is ready; a removed file is deleted. A configuration change re-processes every file while the old
@@ -121,6 +122,18 @@ Rev 4.2 (approved 2026-12-16): notebooks, a folder of documents you chat with.
   notebook.
 
 Sections updated: §1, §5 (Notebooks), §7, §8 and §11. Plan: `docs/notebook-plan.md`.
+
+Rev 4.3 (approved 2026-12-23): Split, the documents inside one PDF.
+- **Milestone numbers:** notebooks become M5, Split M6 and targeted review M7. Older revision
+  notes, documents and code comments keep the numbers of their time (Split as M5, review as M6).
+- **Contract:** `POST /v1/split` takes a document and the user's categories, each a name and a description, and returns
+  a job. The result is one segment per document found: its category, its pages, and a confidence for the segment and
+  for each page. Pages that fit no category come back as `uncategorized`.
+- **Results only:** Studio downloads the result as JSON or CSV. Exporting segments as PDFs or a ZIP is no longer in v1.
+- **Accuracy first:** the engine must pass a bar on the user's own bundles before the API and Studio page are built.
+  Changed on 2026-12-27: both are built, and the bar decides when Split goes live (`docs/m6-plan.md`, §5).
+
+Sections updated: §1, §2, §3, §5 (M6), §7, §8 and §11. Plan: `docs/m6-plan.md`.
 
 **Delivery:** milestone by milestone. Each milestone ends with a demo and a
 checklist report against its Definition of Done; the next milestone starts only
@@ -143,14 +156,14 @@ bounding box in the source document, so a person can check it in one click.
 | M2b | Handwriting and VLM reading | Handwritten lines read whole by an open VLM, scored and flagged for review |
 | M3 | Extract scalar fields with evidence | JSON Schema in → values + evidence (block or table cell, quote, bbox) out, each checked against the document |
 | M4 | Extract tables and repeated records | Arrays of objects (line items, transactions), multi-page tables |
-| N | Notebooks (rev 4.2) | A folder of files kept parsed and indexed, searched and chatted with as one; answers cite file, page and blocks |
-| M5 | Split packets, export page groups | Page ranges per document type; per-group PDF / ZIP export |
-| M6 | Targeted review from measured failures | Eval harness drives VLM re-checks and a human review queue |
+| M5 | Notebooks (rev 4.2) | A folder of files kept parsed and indexed, searched and chatted with as one; answers cite file, page and blocks |
+| M6 | Split a PDF into its documents (rev 4.3) | The documents inside one PDF: category, pages and a checked confidence for each |
+| M7 | Targeted review from measured failures | Eval harness drives VLM re-checks and a human review queue |
 
 **Not in v1:** Edit (form filling, PDF/DOCX modification), workflow builder,
 webhooks, Office formats with layout geometry (DOCX/PPTX/XLSX), search or answers across an
-organization's documents outside a notebook, billing/metering, SSO,
-on-prem deployment.
+organization's documents outside a notebook, PDF or ZIP export of split segments,
+billing/metering, SSO, on-prem deployment.
 
 ## 2. Users and flows
 
@@ -159,8 +172,8 @@ on-prem deployment.
   → (M2a) search the document and jump to the cited blocks → (M2c) ask a
   question and check the answer's quotes on the page → (rev 3.9) inspect figure summaries and re-reads → (M2b) check flagged
   handwriting against its crop → (M3+) define a schema, review values
-  with highlighted evidence → (M5) export split groups → (M6) work the review
-  queue.
+  with highlighted evidence → (M6) split a PDF by
+  category and check the low-confidence pages → (M7) work the review queue.
 
 ## 3. Architecture
 
@@ -193,8 +206,8 @@ flowchart TB
   and scale independently; the API never runs inference.
 - **Embedding, reranking and VLM models run on a separate model server**
   (vLLM, OpenAI-compatible HTTP). vLLM serves one model per process, and each
-  model has its own URL setting: `DOCINTEL_EMBEDDING_URL` and `DOCINTEL_RERANKER_URL`
-  (M2c adds `DOCINTEL_VLM_URL`), with one key, `DOCINTEL_MODEL_API_KEY`. On Modal
+  model has its own URL setting: `LEXER_STUDIO_EMBEDDING_URL` and `LEXER_STUDIO_RERANKER_URL`
+  (M2c adds `LEXER_STUDIO_VLM_URL`), with one key, `LEXER_STUDIO_MODEL_API_KEY`. On Modal
   (rev 3.8) the three processes share one container and one HTTPS URL, which sends
   each path to its model; the key is a Modal proxy auth token, checked before a
   request reaches the container. The worker stays CPU-only; the API calls the server for search
@@ -202,8 +215,11 @@ flowchart TB
   text or image reaches its logs, and it stores no document text on disk. Before
   rev 3.8 it ran on a RunPod pod, reached through an SSH tunnel with vLLM's
   `--api-key` as the key (`docs/model-server.md`, history).
+  Split's larger VLM (M6) has a container, a GPU and a URL of its own (`LEXER_STUDIO_SPLIT_URL`), with the same key and the
+  same rules about logs. The supervisor below does not look after it: a split job wakes it with a health check and waits
+  for it, up to 15 minutes, in the same attempt. Where no URL is set, a split is refused and Studio doesn't offer it.
 - **The model server runs on demand** (managed mode, `docs/model-server.md`).
-  One supervisor per database (`docintel models-supervisor`) starts it when
+  One supervisor per database (`lexer-studio models-supervisor`) starts it when
   something needs the models:
   - an index job queued or running;
   - an extract job (M3) queued or running whose document has a final parse result;
@@ -217,8 +233,8 @@ flowchart TB
   starts a container when none runs (answered `503` until it's ready), and a
   container stopped by itself 67–73 s after the last request (measured
   2026-11-25). So a supervisor that dies leaves nothing running, with no
-  watchdog. While the server starts, index jobs, extract jobs (M3) and M2b handwriting jobs wait queued without
-  spending attempts.
+  watchdog. While the server starts, index jobs, extract jobs (M3) and
+  M2b handwriting jobs wait queued without spending attempts.
   Search and ask answer `503 model_server_starting` with an estimate. Rev 3.9 enhancement jobs start the base
   parse while the server warms and wait at the `vlm` pass (§5).
   Without managed mode the server is run by hand.
@@ -228,9 +244,10 @@ flowchart TB
   Renewal and completion are fenced on the attempt number and an unexpired lease. One less
   service than Redis, and enqueue is transactional with the document insert.
   Move to a dedicated broker only if throughput measurements require it.
-- **Model-bound jobs get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one at a
-  time, so an index or extract job would wait behind a long parse. `docintel worker --kinds index,extract` claims
-  only those kinds and loads no parse models; compose runs one beside the main worker, which still takes every kind.
+- **Jobs that call a model get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one
+  at a time, so an index or extract job would wait behind a long parse. `lexer-studio worker --kinds index,extract,split`
+  (`split` from M6) claims only those kinds and loads no parse models; compose runs one beside the main worker, which
+  still takes every kind.
 - **Results live in object storage** (`result.json`); Postgres holds status,
   counts, timings, errors, and anything we query on.
 - **Parse results are immutable.** Each attempt writes `result.json`,
@@ -242,12 +259,12 @@ flowchart TB
   prefix for cleanup and never overwrites anything. Citations name
   `(parse_result_id, block id)`, so they keep resolving after re-parses.
 - **Chunks and guards.** Every page is converted with its table structure, in
-  chunks of at most 16 pages (`DOCINTEL_CHUNK_PAGES`). A chunk has a guard, not a
+  chunks of at most 16 pages (`LEXER_STUDIO_CHUNK_PAGES`). A chunk has a guard, not a
   share of a time budget: 30 s per page, at least 180 s
-  (`DOCINTEL_GUARD_S_PER_PAGE`, `DOCINTEL_GUARD_MIN_S`). A chunk that runs past its
+  (`LEXER_STUDIO_GUARD_S_PER_PAGE`, `LEXER_STUDIO_GUARD_MIN_S`). A chunk that runs past its
   guard is stopped, and its unfinished pages are converted again in halves, down
   to single pages: a slow chunk costs time, not pages, and only a page that can't
-  finish on its own fails (`timeout`). A job's cap (`DOCINTEL_MAX_TIMEOUT_S`, 4 h,
+  finish on its own fails (`timeout`). A job's cap (`LEXER_STUDIO_MAX_TIMEOUT_S`, 4 h,
   all attempts included) only stops a runaway. Until 2026-11-21, documents of 10
   pages or more were read text first and published a *preliminary* result
   (`phase = preliminary`: tables as plain text, no cells). Rev 3.9 uses that phase
@@ -259,7 +276,7 @@ flowchart TB
   chunked parse gives the levels one conversion would.
 - **Faster table structure is measured before it ships.** `backend/tools/compare_tables.py`
   compares TableFormer FAST and grid rebuilding from the PDF's word positions
-  (`docintel/parse/grid.py`, a prototype the pipeline does not use) against ACCURATE on a
+  (`lexer_studio/parse/grid.py`, a prototype the pipeline does not use) against ACCURATE on a
   stored result, with a side-by-side HTML report.
 - **One processing deadline per job.** It is set when processing first starts
   (`jobs.started_at`; queue time never counts) and persisted with the budget
@@ -291,13 +308,13 @@ flowchart TB
 Permanent and irreversible. `DELETE /v1/documents/{id}` revokes access in one transaction:
 the document becomes `deleting` (every normal route returns 404 and the lists skip it), its
 queued and running jobs are canceled, and a `deletions` record plus a ledger line are written.
-A janitor (`docintel janitor`) then advances the record:
+A janitor (`lexer-studio janitor`) then advances the record:
 
 1. **stopping_writers**: the conversion runs in the worker's converter process, the only writer
    of attempt artifacts. The worker's heartbeat sees the cancellation, kills that process, reaps
    it and records `writer_stopped_at`. The janitor waits for that, or for proof that the process
    is gone: its writer lock is free, or on the janitor's own host no process has its pid and start
-   time. Each converter locks its own file in `DOCINTEL_WRITER_LOCKS` (`flock`) before it is
+   time. Each converter locks its own file in `LEXER_STUDIO_WRITER_LOCKS` (`flock`) before it is
    recorded as a writer and holds it until it exits. The kernel releases the lock only once the
    process has ended, however it ended (killed, out of memory, its container removed, a reboot),
    never while it is stopped or paused; so a janitor in another container can prove a killed
@@ -311,13 +328,13 @@ A janitor (`docintel janitor`) then advances the record:
 3. **purging_database**: results, jobs and the document row (and future per-document content
    rows) are deleted in one transaction.
 4. **waiting_for_retention**: completes only once retained copies are gone. Backups follow
-   `DOCINTEL_BACKUP_RETENTION` (`unknown` by default, so nothing is reported complete until a finite window is declared; `none`; or days). Hosted model providers follow their documented
+   `LEXER_STUDIO_BACKUP_RETENTION` (`unknown` by default, so nothing is reported complete until a finite window is declared; `none`; or days). Hosted model providers follow their documented
    retention. Status stays `awaiting_retention` with `retained_until` (or null when unknown) and
    is revisited at `next_check_at`.
 
 Failures leave the document inaccessible and the record `failed`; a repeat DELETE retries from
-the stored stage. The ledger (`DOCINTEL_DELETION_LEDGER`) lives outside the database and storage.
-At startup of the API, worker and janitor (or `docintel apply-deletion-ledger` after a restore),
+the stored stage. The ledger (`LEXER_STUDIO_DELETION_LEDGER`) lives outside the database and storage.
+At startup of the API, worker and janitor (or `lexer-studio apply-deletion-ledger` after a restore),
 anything a restore brought back is deleted again before it is served. Responses send
 `Cache-Control: no-store`. Logs carry ids only.
 
@@ -337,18 +354,18 @@ returns to the document list. Receipts and the activity list are operator-facing
 | 4. Text | Native PDF text preserved; OCR only on bitmap regions and scanned pages, in English (the PP-OCRv6 recognizer also reads other Latin-script languages, Chinese and Japanese; not Cyrillic or Korean). The models ship in the `rapidocr` wheel, pinned by hash, so nothing is downloaded at run time. Pages reach OCR upright (1b), so RapidOCR's per-line direction check is off. With VLM reading on (M2b), OCR keeps lines down to a score of 0.1 instead of 0.5, for the handwriting classifier | docling-parse + RapidOCR (PP-OCRv6 small via ONNX Runtime on the CPU; on the GPU parse service, the same models on PyTorch, weights checked by SHA256 at image build) |
 | 4b. Text quality gate | Docling scores each page's native text (`parse_score`: garbage glyphs, `�`, fragmented words). Pages graded POOR (< 0.5) are re-parsed with full-page OCR; every other page keeps native text. Dot leaders on table-of-contents lines (entry, leaders, page number) are removed before grading: some fonts draw them as glyphs with no Unicode mapping, read as `�`, which would send a contents page to OCR | Docling `ConfidenceReport` + forced-OCR pass on those page ranges |
 | 5. Tables | Localized vision model trained on table structure: rows, columns, row/column spans, multi-level and row headers, borderless grids → cells. Each table's `content` is Markdown when simple (30 cells or fewer and 4 merged cells or fewer; merged cells flattened) and HTML otherwise (spans kept); `table_format` says which, and `cells` always carries the full structure. Before recognition, a table's box is grown to the whole text lines it cuts through (the layout model's box sometimes ends inside the last row). The layout model labels some tables (ruled and merged-cell ones mostly) as figures: a figure region whose words form a grid (3 or more rows of 2 or more boxes, with 2 columns aligned across them) is recognized as a table when its text covers at least a fifth of the region (a chart's legend and axis labels don't), unless its text is prose: phrases of 5 words or more hold 80% of it (a boxed note, a bulleted list, a picture of a page), or its nearest caption is numbered as a figure's ("Figure 3:"; `docs/label-benchmark.md`) | TableFormer (ACCURATE mode); Docling's Markdown and HTML table export |
-| 5b. Sideways and scrambled tables | A table printed sideways on an upright page (its text runs another way than the page's, as wide tables often do) is recognized again on a copy of the page turned to face it, so the table image, text boxes and reading direction agree, and its cells are mapped back onto the page. Some PDFs store each line as short glyph runs, last run first ("ngiongO" for "Ongoing"); Docling joins them in stored order. A table where most cells read differently from their characters in position order, and every turned table, gets each cell's text rebuilt from the PDF's characters by position (only characters running the way the table was recognized, overprints once; never by reversing strings; not for right-to-left scripts or OCR'd text). Counted in `processing.tables_turned` / `table_text_rebuilt`. Each table checked scores the share of its text read in reading order and direction (cells agreeing with a positional reading; text cells running the way it was recognized), which caps its block's `parse_confidence`: layout and page-text scores alone rated scrambled tables 0.98 | `docintel.parse.sideways`, pdfium characters |
+| 5b. Sideways and scrambled tables | A table printed sideways on an upright page (its text runs another way than the page's, as wide tables often do) is recognized again on a copy of the page turned to face it, so the table image, text boxes and reading direction agree, and its cells are mapped back onto the page. Some PDFs store each line as short glyph runs, last run first ("ngiongO" for "Ongoing"); Docling joins them in stored order. A table where most cells read differently from their characters in position order, and every turned table, gets each cell's text rebuilt from the PDF's characters by position (only characters running the way the table was recognized, overprints once; never by reversing strings; not for right-to-left scripts or OCR'd text). Counted in `processing.tables_turned` / `table_text_rebuilt`. Each table checked scores the share of its text read in reading order and direction (cells agreeing with a positional reading; text cells running the way it was recognized), which caps its block's `parse_confidence`: layout and page-text scores alone rated scrambled tables 0.98 | `lexer_studio.parse.sideways`, pdfium characters |
 | 6. Structure | Reading order, heading hierarchy (PDF bookmarks, numbering, font style), caption linking | Docling reading order + heading hierarchy |
-| 7. Output | Normalize into our own `ParseResult` model (below) — the contract Extract/Split build on; Docling types never leak past the adapter | `docintel.parse` |
-| 8. VLM enhance (rev 3.9) | After the base parse and before final publication, describe eligible figures and re-read weak text and tables as configured (§5). The base result is readable while the pass waits | Qwen3.5-4B on `docintel-models` |
+| 7. Output | Normalize into our own `ParseResult` model (below) — the contract Extract/Split build on; Docling types never leak past the adapter | `lexer_studio.parse` |
+| 8. VLM enhance (rev 3.9) | After the base parse and before final publication, describe eligible figures and re-read weak text and tables as configured (§5). The base result is readable while the pass waits | Qwen3.5-4B on `lexer-studio-models` |
 
 Per-page scores (native text, layout, OCR) and each block's `parse_confidence` are
-kept in the result; M6 uses them to decide what to re-check.
+kept in the result; M7 uses them to decide what to re-check.
 
 ### ParseResult (stable public contract)
 
 `GET /v1/documents/{id}/parse` and `GET /v1/parse_results/{id}` return this
-(`docintel.schema.ParseResponse`). All blocks sit in one chunk, which keeps this contract stable; M2a's
+(`lexer_studio.schema.ParseResponse`). All blocks sit in one chunk, which keeps this contract stable; M2a's
 chunks come from `GET /v1/parse_results/{id}/chunks`.
 Extract cites `(parse_result_id, block id)`.
 
@@ -488,7 +505,7 @@ carries `{code, message}`, shown as-is in Studio and the API.
 - **table-heavy:** merged multi-level headers, borderless table, row headers, a table continuing across pages
 - **broken text layer:** native text with garbage glyphs, which must trigger the OCR quality gate
 
-## 5. M2–M6 design (each detailed before its milestone)
+## 5. M2–M7 design (each detailed before its milestone)
 
 ### M2a — Chunk and search one document
 
@@ -496,7 +513,7 @@ carries `{code, message}`, shown as-is in Studio and the API.
 by default `{enabled: false, chunking: {mode: "variable", size: 1000}}`. They are set with the upload
 (`retrieval` form field, JSON) or the parse request (`{retrieval}` body); a re-parse without a body keeps
 them. `size` is 200–8,000 characters. `variable` is the only mode so far (Studio lists `page`, `section`
-and `block` as coming soon). With retrieval off a document is parsed only: no index job, `docintel
+and `block` as coming soon). With retrieval off a document is parsed only: no index job, `lexer-studio
 reindex` skips it, and search returns `409 retrieval_disabled`.
 
 **Chunking** (`variable` mode) is a deterministic function of a final ParseResult and `chunk_size`, the
@@ -539,13 +556,13 @@ Each chunk keeps the ordered ids of all its blocks, its pages and, for a table p
 lookups. VLM enhance adds `kind = figure`.
 
 **Indexing** is a job of kind `index`, enqueued in the transaction that publishes a final parse
-result when retrieval is on and `DOCINTEL_EMBEDDING_URL` is set (and by `docintel reindex` for
+result when retrieval is on and `LEXER_STUDIO_EMBEDDING_URL` is set (and by `lexer-studio reindex` for
 documents parsed before either). A worker builds the chunk set for the document's settings, embeds
 each entry's `embed` text through the model server (Qwen3-Embedding-0.6B, 1,024 dimensions), and
 writes the rows in one transaction. A chunk set is immutable, like the parse result it comes from,
 and records its mode, size and embedding model with its revision, and from M2c its chunker version
 (`chunking.VERSION`) and table summary model: a set made with another model or an older chunker
-counts as missing, so `docintel reindex` rebuilds it and search answers `409 not_indexed` meanwhile. Each entry also stores the ids and boxes it cites (`cites`: block id, type, page,
+counts as missing, so `lexer-studio reindex` rebuilds it and search answers `409 not_indexed` meanwhile. Each entry also stores the ids and boxes it cites (`cites`: block id, type, page,
 bbox; a table part's rows; a table row's cells), never text, so search reads no `result.json` and the
 API caches no content that could outlive a deletion. Preliminary results are not indexed. When the
 model server is unreachable the job retries after 30 s and 120 s, then fails with
@@ -579,7 +596,7 @@ search of a document that is indexed, or has indexing pending, asks for the serv
 ready, search returns `503 model_server_starting` with `eta_s`, the estimated seconds until it is. A
 server that failed to start gives `503 model_server_unavailable` with the reason. From rev 3.9, parsing uses the
 model server by default. A document can turn off both enhancement controls to run the base parse, which also
-runs on its own in deployments without `DOCINTEL_VLM_URL`.
+runs on its own in deployments without `LEXER_STUDIO_VLM_URL`.
 
 **Studio:** after files are uploaded, a Configuration panel on the right of the documents page holds
 the retrieval switch (off by default) and Chunking (mode; size in characters, with its ±25% range);
@@ -616,7 +633,7 @@ The numbers below were fixed by measurement on the model server in Phase 9 (`doc
 the same checks and errors:
 - `409 retrieval_disabled`;
 - `409 not_indexed`, with the job to wait for;
-- `503 model_server_unavailable`, also when `DOCINTEL_VLM_URL` isn't set;
+- `503 model_server_unavailable`, also when `LEXER_STUDIO_VLM_URL` isn't set;
 - in managed mode, `503 model_server_starting` with `eta_s`. An ask wants the server as a search does.
 
 It's synchronous, doesn't stream, and stores nothing.
@@ -677,7 +694,7 @@ question, the answer or a quote.
 
 **Table summaries** are a retrieval setting, `retrieval.table_summaries` (default false), set like the rest of
 `retrieval`. They moved here from M2b step 6, where VLM reading turned them on.
-- **Requests:** with the setting on and `DOCINTEL_VLM_URL` set, the index job makes one text-only request per table
+- **Requests:** with the setting on and `LEXER_STUDIO_VLM_URL` set, the index job makes one text-only request per table
   with cells.
   - **Input:** the caption, the column names (a continuation's come from its first part) and the first 20 row
     records.
@@ -742,13 +759,13 @@ judge.
 
 ### VLM enhance (rev 3.9)
 
-The worker uses the existing pinned Qwen3.5-4B VLM in `docintel-models` for figure summaries and low-confidence
-re-reads. The parse models remain on `docintel-parse` or the local worker. Handwriting is deferred to M2b.
+The worker uses the existing pinned Qwen3.5-4B VLM in `lexer-studio-models` for figure summaries and low-confidence
+re-reads. The parse models remain on `lexer-studio-parse` or the local worker. Handwriting is deferred to M2b.
 
 **Settings.** A document's `enhance` configuration has two controls. `summarize_figures` defaults to `true`.
 `correct` selects scopes from `text`, `table` and `figure`. The intended default includes all three, and a scope
 ships only when its benchmark shows a gain. The settings are accepted in the upload and re-parse requests (§7).
-When `summarize_figures` is `false` and `correct` is empty, or `DOCINTEL_VLM_URL` is unset, the base parse runs
+When `summarize_figures` is `false` and `correct` is empty, or `LEXER_STUDIO_VLM_URL` is unset, the base parse runs
 without enhancement requests or an enhancement preliminary result.
 
 **Execution and publication.** On a fresh parse, start warming the server with a cheap request containing no
@@ -846,7 +863,7 @@ the model server is ready, without spending attempts, exactly as index jobs do.
 
 **Model server:** the VLM is a third vLLM process on the same 24 GB GPU. M2c builds it, for answers and table
 summaries.
-- **Settings:** `DOCINTEL_VLM_URL`, `DOCINTEL_VLM_MODEL`, and `DOCINTEL_VLM_REVISION`, a pinned commit recorded in
+- **Settings:** `LEXER_STUDIO_VLM_URL`, `LEXER_STUDIO_VLM_MODEL`, and `LEXER_STUDIO_VLM_REVISION`, a pinned commit recorded in
   every reading.
 - **Server flags:** thinking is off server-wide as well as per request; one image per prompt;
   `--max-model-len 8192`; `--max-num-seqs 16`, as the default 256 runs out of memory in half the GPU; vLLM's own
@@ -1006,7 +1023,7 @@ Plan: `docs/m3-plan.md`. Constants marked *(measured)* start at the value given 
   3 object levels (root = 1), 24,000 Unicode characters across expanded keys/string values, 1,000 characters per
   description, 32,768 UTF-8 bytes of the submitted schema as compact JSON (indentation doesn't count). References
   count at each use and stop expanding at a limit
-  or cycle. Objects do not count as leaves; nullable wrappers do not increase depth. These are DocIntel limits,
+  or cycle. Objects do not count as leaves; nullable wrappers do not increase depth. These are Lexer Studio limits,
   not the larger limits of the guide that informed them. Grouping does not reset the schema's limits.
 - **Preflight:** `POST /v1/extract/validate-schema` runs the shared compiler without inference and returns the
   normalized schema, hash, expanded counts and warnings. Run uses the same validation before enqueue. Both routes
@@ -1189,9 +1206,9 @@ Run waits for valid schema input; result schema issues remain visible in both re
 | Studio | Define a schema, run it, inspect Results or JSON and click a field to see its evidence; confidence filtering preserves values/exports and keeps review-needed/unscored fields accessible |
 | Cost measured | Seconds, calls and tokens per document by page count; the §9 target is fixed |
 
-### Notebooks (rev 4.2)
+### M5 — Notebooks (rev 4.2)
 
-A notebook is a folder of files in docintel that is searched and chatted with as one. Its decisions (D1–D11) and
+A notebook is a folder of files in Lexer Studio that is searched and chatted with as one. Its decisions (D1–D11) and
 phases (N0–N6) are in `docs/notebook-plan.md`; this section is the contract.
 
 **Configuration.** `notebooks.config` = `{parsing, enhance, retrieval: {chunking, table_summaries}}`, validated by the
@@ -1201,7 +1218,7 @@ a copy in its document's `parsing`, `enhance` and `retrieval` columns, with `ret
 `retrieval.file_context` true, so the parse and index jobs run unchanged.
 
 **Files.** A file is a document with `notebook_id` and `notebook_path` (its relative path, at most 500 characters,
-`/`-separated, no `..`). A document belongs to at most one notebook. At most `DOCINTEL_NOTEBOOK_MAX_FILES` (200)
+`/`-separated, no `..`). A document belongs to at most one notebook. At most `LEXER_STUDIO_NOTEBOOK_MAX_FILES` (200)
 current files per notebook; the existing per-file limits apply. Notebook files are uploaded with `retention_hours`
 null: they never expire.
 - **Add:** a path the notebook doesn't have makes a document and enqueues its parse.
@@ -1253,7 +1270,7 @@ page under 200 characters is its own summary, and one too long for the model get
 chunk set with `kind` `page` and the file context before it. Only a detailed answer searches them, to find pages: they
 are never a hit of a search, shown or quoted. `chunk_sets.page_model` (`model@revision+guide`, or null; without
 `+guide` in sets made before guides) joins the identity; a file indexed without them or without a guide keeps
-answering from its set until `docintel reindex` builds the new one, without a new parse.
+answering from its set until `lexer-studio reindex` builds the new one, without a new parse.
 
 **Tags.** `documents.tags`, an object of at most 20 keys matching `[a-z0-9_]{1,40}`. A value is a string of at most
 200 characters, a number or a boolean; a date is written `YYYY-MM-DD`. Tags are set at upload or edited later.
@@ -1324,9 +1341,73 @@ messages are content: purged with their rows, never logged (ids and counts only)
 
 **Studio.** A Notebooks page: name, then configuration, then files or a folder (with optional tags); a notebook
 view with Sources (files by folder, status, tags, ticks, Replace, Remove), a filter bar, chat with citations that
-open the document viewer, and Settings.
+open the document viewer, and Settings. A notebook's ⋯ menu, in the list and in its header, has Add files, Rename and
+Delete permanently (with a key that may delete).
 
-### M4–M6 (outlines, each detailed before its milestone)
+### M6 — Split (rev 4.3)
+
+A PDF often holds several documents. Split finds where each starts and ends and which of the user's categories it
+belongs to. Its decisions (D1–D13) and phases (0–6) are in `docs/m6-plan.md`; this section is the contract.
+
+**Input.** One document and 1–20 categories. Each has a name (1–60 characters, unique ignoring case, not
+`uncategorized`) and a description (1–500 characters), 8,000 characters in total. `allow_uncategorized` is true by
+default.
+
+**Follows the parse.** A split reads one final parse result and never parses again. One asked for during the first parse
+waits for it. An identical request (same parse result, categories, setting, model and splitter version) returns the
+stored split; a failed one is run again. A newer parse marks it `stale`.
+
+**Segments.** One per document found, so three invoices in a row are three segments. Every page is in exactly one, and a
+segment's pages are consecutive. Documents whose pages are shuffled together are out of scope.
+
+**Method.** All calls go to a larger VLM on a server of Split's own (Qwen3.5-27B, Modal app `lexer-studio-split`).
+1. A short text per page, at most 800 tokens: running header and footer, the top of the page, its last lines.
+2. Two looks at the pages, which show the model their pictures, made from the page images the parse stored, next to
+   their text. It writes a note on every page from windows of 16 pages. And it answers three short questions about
+   whether a page starts a document, unless the page's printed number carries on from a page before it.
+3. The model reasons over both looks at the whole file and lists the first page of every document. When it gives no
+   list, the three questions decide.
+4. One call per segment picks its category, or none.
+
+The measurements are in `docs/m6-eval.md`.
+
+**Confidence.** The category answer has a token probability. A break is scored by how far the two looks agree with it.
+- A page's `score` is the lower of its segment's category answer and the decision that joined it to, or cut it from, the
+  page before. A segment's last page also counts the decision that ended the segment.
+- A segment's `score` is its lowest page's, and it is `low` when any of its pages is.
+- `confidence` is `high` or `low`, from a fixed cut set by measurement. A page the parse could not read is `low` with a
+  null `score`, and the split is `partial`.
+- Studio's minimum-confidence slider marks pages High or Low and changes nothing in the result.
+
+**Unmatched pages.** They form `uncategorized` segments. With `allow_uncategorized: false`, every page gets one of the
+user's categories. A segment the model would have left unmatched gets the most likely category of the same answer, and
+is scored with the probability that category had in it (at most 0.5).
+
+**Studio.** A Split page: one PDF, the categories, then the result. The document is on the left. On the right is one
+container per category with its pages in a row, each marked High or Low, and a small slider above. Documents of the same
+category are divided and numbered. A category with no pages stays visible.
+
+**Downloads.** Studio saves the result as JSON or CSV, made in the browser from the response, with nothing said twice.
+- **JSON:** `{split_id, filename, segments: [{category, pages: [{page, confidence, score}]}], not_found}`.
+- **CSV:** one row per page, `page,category,document,confidence,score`. `document` counts the documents of a category.
+- Both use the fixed cut, not the slider. `original_page` appears only when a page's number differs in the uploaded PDF.
+
+**Definition of Done**
+
+| Check | Passes when |
+|---|---|
+| Accuracy | On the half of the user's bundles kept for checking: at least 85% of segments right, and at least 95% right among those scoring 0.90 or more. Right means the category and exactly the same pages |
+| Labels | Made from page images, never from Lexer Studio's own parser or model, and checked by the user |
+| API | Automated: every page in exactly one segment; a segment's score is its lowest page's; an identical request is reused; a split waits for the first parse; deleting the document removes its splits |
+| Studio | Checked in a browser on a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running; both downloads hold every page once and agree with the screen |
+
+Qwen3.5-4B did not reach the accuracy bar, with prompt changes or with fine-tuning (`docs/m6-finetune-plan.md`). The
+untrained 27B with page pictures passes it on the bundles it was chosen on, but not on 10 new ones: 40 of 74 documents
+right on 2026-12-26 (`docs/m6-eval.md`). Reasoning over the whole file, in the engine since 2026-12-27, gets 68 of those
+and as many as before on the older bundles, but only 33 of 49 on ten fresh ones. Two faults behind that are fixed. The
+API and Studio are built on this engine; Split goes live only after a check on fresh bundles and the user's yes.
+
+### M4 and M7 (outlines, each detailed before its milestone)
 
 **M4 — Tables and repeated records.** Array-of-object schemas. Header→field
 mapping by the LLM, then deterministic row/cell reading from parsed table cells
@@ -1334,12 +1415,7 @@ mapping by the LLM, then deterministic row/cell reading from parsed table cells
 column structure / repeated headers). Records in prose or lists fall back to
 LLM extraction with block evidence.
 
-**M5 — Split.** Input: categories (name + description). Per-page signals
-(first-page cues, "page X of Y", title blocks, layout shifts) plus an LLM pass
-over compact page summaries in a sliding window → boundaries with reasons and
-confidence. Export: one PDF per group (pypdfium2 page import) and a ZIP.
-
-**M6 — Targeted review.** Eval harness first: golden sets per doc type with
+**M7 — Targeted review.** Eval harness first: golden sets per doc type with
 metrics (block-type F1, table TEDS, field normalized-match accuracy, split
 boundary F1), run on every pipeline change. Failure triggers come from what the
 evals show: low page confidence, structurally odd tables (ragged rows, empty
@@ -1373,7 +1449,8 @@ only when evals show it improves the metric. Cost and latency are recorded per r
 | Figure classifier (rev 3.9) | DocumentFigureClassifier-v2.5 through Docling, pinned revision, loaded from local artifacts or baked into the GPU parse image | MIT | Labels figures so enhancement skips logos, signatures and similar classes |
 | Quote check (M2c), reading agreement (rev 3.9, M2b) | rapidfuzz (`partial_ratio`, normalized edit distance) | MIT | Checks quotes against passages and compares VLM readings with base readings |
 | Extraction LLM (M3+) | Qwen3.5-4B on the model server (the M2b model), JSON-schema-constrained output | Apache-2.0 | One model across milestones; a larger open model (Qwen3.5-9B in FP8) only where evals show the 4B falls short |
-| VLM fallback (M6) | Qwen3.5-4B on region crops first; other open-weight candidates TableFormerV2, Granite Vision 4.1 4B (license to confirm) | Apache-2.0 | Chosen by eval results |
+| Split VLM (M6) | Qwen3.5-27B in FP8, thinking on only for the decision about the whole file, pinned revision, alone on an H100, on demand | Apache-2.0 | Says where documents start and what kind they are, from page pictures and text; the 4B missed the accuracy bar |
+| VLM fallback (M7) | Qwen3.5-4B on region crops first; other open-weight candidates TableFormerV2, Granite Vision 4.1 4B (license to confirm) | Apache-2.0 | Chosen by eval results |
 | Deployment | Single VPS with Docker Compose (web, api, worker, janitor, Postgres; Caddy for TLS once there is a domain and Studio login) — Contabo Cloud VPS 6 (§11.4); plus the model server (M2a+) on Modal from rev 3.8: one container on demand with an A10 (24 GB) or an L40S, about $1.55/h with an A10 and its CPU and memory, billed per second (before: a RunPod Secure Cloud RTX A5000, $0.27/h) | — | CPU-only x86_64 workers: CPU-only torch wheels, ONNX layout model to be benchmarked |
 | Studio | Next.js (App Router), React, TypeScript, Tailwind CSS | MIT | Page PNG + absolutely-positioned overlays (no PDF.js in v1) |
 | Formula display (Studio) | KaTeX 0.19 | MIT | Typesets `$$LaTeX$$` blocks and inline `\(LaTeX\)`; `trust` off, errors shown as written |
@@ -1407,9 +1484,9 @@ and scoped to the key's organization.
 | GET | `/parse_results/{id}/blocks/{block_id}/image` | rev 3.9 | org-scoped figure crop (WebP) with `Cache-Control: no-store`. `404` when the block has none |
 | DELETE | `/documents/{id}` | M1+ | permanent deletion (scope `documents:delete`); `202` receipt while in progress (repeats return the same one and retry a failed cleanup), `204` once completely deleted, `404` for unknown or other-org ids |
 | GET | `/deletions` · `/deletions/{id}` | M1+ | deletion activity and receipts: ids, status, stage, timestamps, counts; never content |
-| GET | `/me` | M1+ | the calling key's org and scopes |
+| GET | `/me` | M1+ | the calling key's org and scopes, and `split`: whether this deployment has a server for Split (M6) |
 | GET | `/documents/{id}/file` | M1 | original upload |
-| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. The same fields appear in a document's `job` |
+| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. A running split (M6) has the stages `starting` (its server), `reading`, `deciding` and `naming`. The same fields appear in a document's `job` |
 | POST | `/documents/{id}/search` | M2a | `{query, limit?}` → `{parse_result_id, chunk_set_id, hits}`: each hit's kind, content, score, pages and cited blocks (id, type, page, bbox; a table row's cells); `409 retrieval_disabled`; `409 not_indexed` with the pending `job_id` or null; `503 model_server_unavailable`; managed mode: `503 model_server_starting` with `eta_s` |
 | POST | `/documents/{id}/ask` | M2c | `{question}` (1–1,000 characters) → `{parse_result_id, chunk_set_id, status, answer, confidence, citations, passages, context, model}`: `status` is `verified`, `unverified` or `not_found`; each citation's passage, quote, `match` and cited blocks; synchronous, stores nothing; the same `409` and `503` errors as search (`503 model_server_unavailable` also without a VLM); `502 answer_failed` when the reply is cut off or invalid |
 | GET | `/model-server` | M2a | `{state, phase, eta_s, error}`: `unmanaged` (run by hand), `down`, `starting` (with its `phase`), `ready`, `stopping` or `failed`; no document content |
@@ -1419,9 +1496,10 @@ and scoped to the key's organization.
 | POST | `/extract` | M3 | `{document_id \| parse_result_id, schema, instructions?, force?}` → `202 {extraction, job}`; shared schema validation before enqueue; an identical request returns the existing extraction unless `force` (§5 M3). `400 invalid_schema` lists each offending path; `400 unsupported_schema` for arrays (M4); `409 not_final` for a pinned preliminary result; `422 invalid_request` for instructions over 2,000 characters. A document still parsing is accepted, and its job waits for the final result |
 | GET | `/extractions/{id}` | M3 | status, `error`, `stale`, `result` (verified values only), `schema_valid`, `schema_issues` and `fields` (each leaf's value, status, confidence and evidence); `?expand=context` adds each field's `context_blocks` |
 | GET | `/documents/{id}/extractions` | M3 | the document's extractions, newest first, cursor pagination: ids, status, hashes and counts, never values |
-| POST | `/split` | M5 | `{document_id, categories[]}` → job |
-| GET | `/splits/{id}` · `/splits/{id}/groups/{gid}.pdf` · `/splits/{id}/export.zip` | M5 | — |
-| GET/POST | `/review/items` · `/review/items/{id}/resolve` | M6 | review queue |
+| POST | `/split` | M6 | `{document_id, categories: [{name, description}], allow_uncategorized?}` → `202 {split, job, reused}`; an identical request returns the stored split with `200` and `reused: true` (§5 M6). `400 invalid_categories` lists each problem by position; `409 already_running` when the document is queued in a batch process; `422 invalid_request`; `503 model_server_unavailable`. A document still parsing is accepted |
+| GET | `/splits/{id}` | M6 | `status` (`queued · running · succeeded · partial · failed`), `error`, `stale`, the request echoed, `job`, and `segments`: each one's `category`, `confidence`, `score` and `pages`. A page is `{page, confidence, score, weakest}`, numbered from 1 as in the parse result, plus `original_page` when its number differs in the uploaded PDF. Every field: `docs/m6-plan.md` §2 |
+| GET | `/documents/{id}/splits` | M6 | the document's splits, newest first, cursor pagination, without segments |
+| GET/POST | `/review/items` · `/review/items/{id}/resolve` | M7 | review queue |
 | POST | `/notebooks` | rev 4.2 | `{name, config}` → notebook. `config` is `{parsing, enhance, retrieval: {chunking, table_summaries}}`; `400` for an invalid one, `vision` refused when unavailable |
 | GET | `/notebooks` · `/notebooks/{id}` | rev 4.2 | list (cursor pagination) and one: name, config, `config_version`, file counts per status |
 | PATCH | `/notebooks/{id}` | rev 4.2 | `{name?, config?}`; a config change re-processes every file; `409 config_change_running` |
@@ -1472,7 +1550,12 @@ which correction scopes turn on by default. `{"summarize_figures": false, "corre
   hashes (parse result, normalized schema, schema compiler version, instructions, model@revision,
   extractor version) and is indexed for reuse
 - M3: `jobs.kind` adds `extract`
-- M5+: `splits`; M6: `review_items` (each references a job)
+- M6: `splits(id, org_id, document_id, parse_result_id, job_id, status, identity, categories jsonb, allow_uncategorized,
+  segments jsonb, model, splitter_version, usage jsonb, error jsonb, created_at, finished_at)`. Segments hold page
+  numbers and the user's category names, no document text. `identity` hashes (parse result, categories,
+  `allow_uncategorized`, model@revision, splitter version) and is indexed for reuse
+- M6: `jobs.kind` adds `split`
+- M7: `review_items` (each references a job)
 - Rev 4.2: `notebooks(id, org_id, name, config jsonb, config_version, lifecycle, deletion_requested_at, created_at, updated_at)`
 - Rev 4.2: `documents.notebook_id` → `notebooks`, `notebook_path`, `notebook_config_version`, `replaces_id` → `documents` (a pending replacement), `title`, `tags jsonb` (default `{}`). Partial unique indexes on `(notebook_id, notebook_path)`: one current file (`replaces_id` null) and one pending replacement per path, among active documents
 - Rev 4.2: `documents.retrieval` adds `file_context` (false by default); `chunk_sets.file_context` (the prefix, or null) joins the identity: `uq_chunk_sets_identity_fc` adds `md5(file_context)` and replaces `uq_chunk_sets_identity`
@@ -1513,20 +1596,24 @@ it later means migrating every table and query.
   timings; metrics for pages/min, p50/p95 per page, failure rate, and model
   tokens and GPU seconds per job.
 - **Quality:** every milestone adds golden fixtures and metrics to the eval
-  harness. M6 depends on this history of measured failures.
+  harness. M7 depends on this history of measured failures.
 
 ## 10. Repository layout
 
 ```
-docintel/
+lexer-studio/
   SPEC.md
-  backend/            Python package `docintel` (api, worker, parse, retrieval, extract, gpu, db, storage), tests/,
+  backend/            Python package `lexer_studio` (api, worker, parse, retrieval, extract, gpu, db, storage), tests/,
                       fixtures, tools/ (bench, eval_search, table_bench, label_bench; M2c: eval_ask; M2b: hw_bench,
                       handwriting/; M3: eval_extract, extract_labels)
-  backend/docintel/extract/   M3: the schema compiler, the document view and context, the model calls, and the
+  backend/lexer_studio/extract/   M3: the schema compiler, the document view and context, the model calls, and the
                       value checks
-  backend/docintel/gpu/   the GPU provider and the connections to it: the Modal apps for parsing and for the
+  backend/lexer_studio/notebooks/   notebooks and their files, tags, filters, search, conversations and chat, one
+                      class or small family of classes to a file
+  backend/lexer_studio/gpu/   the GPU provider and the connections to it: the Modal apps for parsing and for the
                       models, the worker's parse client, the model client, the supervisor and its state
+  backend/lexer_studio/split/   M6: the request and its rules, the job, the engine (page texts, notes, questions,
+                      reasoning, scores) and the response
   web/                Next.js Studio
   scripts/dev_db.sh   local Postgres cluster for development (no Docker needed)
 ```
@@ -1592,8 +1679,17 @@ Resolved in rev 3.8 (2026-11-25): the model server moves to Modal (§3), so one 
   a start without snapshots (`docs/model-server.md` §4).
 - **RunPod:** removed on 2026-11-25, when RunPod could no longer create the VPS's pod (network volume not found).
 
+Resolved in rev 4.3 (2026-12-23): Split approved (§5), as D1–D13 of `docs/m6-plan.md`.
+- **Segments:** one per document found; every page in exactly one.
+- **Confidence:** a score per page and per segment, the lower of its decisions; the slider only marks pages.
+- **Unmatched pages:** `uncategorized`, or forced into a category by setting.
+- **Scope:** one file per split, results only, downloaded as JSON or CSV from Studio. Extracting from a segment is
+  designed in the plan and comes later.
+- **Bar:** 85% of segments right, and 95% of those scoring 0.90 or more, on the user's bundles. Fine-tuning is the
+  fallback.
+
 Resolved in rev 4.2 (2026-12-16): notebooks approved (§5), as D1–D11 of `docs/notebook-plan.md`.
-- **Folder:** in docintel (uploads of files or a folder); cloud connectors later.
+- **Folder:** in Lexer Studio (uploads of files or a folder); cloud connectors later.
 - **Retention:** notebook files don't expire.
 - **Configuration:** one per notebook; a change re-processes every file, the old index answering meanwhile.
 - **Conversations:** stored, purged with the notebook.
@@ -1622,12 +1718,12 @@ Resolved in rev 4.0 (2026-12-03): M3 approved in detail (§5), as D1–D12 of `d
 - **Golden set:** two tiers. Tier A (generated) is the gate and carries the targets; Tier B (real accounting, legal
   and arXiv documents) reuses F2, F3 and F7 of `docs/field-eval-plan.md`, whose other decisions stay on hold.
 
-1. **Product name**: `docintel` is the working name for the folder and package.
+1. **Product name**: settled 2026-12-23: Lexer Studio (`lexer_studio` in code).
 2. **Tenancy and auth in M1**: org + API keys now (recommended). Studio user
    login (Clerk / WorkOS / Auth0) before the first external user.
 3. **Table model**: your spec sentence ends at "…trained on table structure
    decomposition by". TableFormer (IBM) is assumed. Microsoft's Table
-   Transformer (TATR, MIT) is the other main option; it can be compared in M6.
+   Transformer (TATR, MIT) is the other main option; it can be compared in M7.
 4. **Deployment target and intended worker** (decided 2026-11-11): Contabo
    **Cloud VPS 6**: 6 shared vCPU (AMD EPYC), 12 GB RAM, 100 GB NVMe, about
    €7.50/month. It was chosen on price over OVHcloud VPS-3 (6 vCores, 12 GB,

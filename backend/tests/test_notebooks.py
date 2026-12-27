@@ -6,12 +6,13 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event, func, select, update
 
-from docintel import deletion, jobs, notebooks
-from docintel.auth import hash_key
-from docintel.config import settings
-from docintel.db import ApiKey, ChunkSet, Deletion, Document, Job, Notebook, engine, new_id
-from docintel.gpu import models  # noqa: F401  (the model_server fixture patches it)
-from docintel.retrieval import indexing
+from lexer_studio import deletion, jobs
+from lexer_studio.auth import hash_key
+from lexer_studio.config import settings
+from lexer_studio.db import ApiKey, ChunkSet, Deletion, Document, Job, Notebook, engine, new_id
+from lexer_studio.gpu import models  # noqa: F401  (the model_server fixture patches it)
+from lexer_studio.notebooks.removal import NotebookRemoval
+from lexer_studio.retrieval import indexing
 from tests.conftest import add_document, auth, work_one
 from tests.fixtures.make_fixtures import OUT, ground_truth
 
@@ -498,10 +499,10 @@ def test_deleting_a_notebook_needs_the_delete_scope_and_the_janitor_removes_its_
     assert client.get("/v1/notebooks", headers=auth(key)).json()["notebooks"] == []
     assert all(client.get(f"/v1/documents/{f['document_id']}", headers=auth(key)).status_code == 404 for f in files)
 
-    assert notebooks.remove_deleted(session) == 0  # its files are not purged yet
+    assert NotebookRemoval(session).finish() == 0  # its files are not purged yet
     assert session.get(Notebook, notebook_id) is not None
     _janitor()
-    assert notebooks.remove_deleted(session) == 1
+    assert NotebookRemoval(session).finish() == 1
     session.expire_all()
     assert session.get(Notebook, notebook_id) is None
     assert all(session.get(Document, f["document_id"]) is None for f in files)
@@ -514,9 +515,9 @@ def test_the_janitor_loop_step_finishes_a_deletion_that_stopped_part_way(client,
     file = _file(client, key, notebook_id)
     session.execute(update(Notebook).where(Notebook.id == notebook_id).values(lifecycle="deleting"))
     session.commit()
-    notebooks.remove_deleted(session)  # requests the deletion of the file left behind
+    NotebookRemoval(session).finish()  # requests the deletion of the file left behind
     _janitor()
-    assert notebooks.remove_deleted(session) == 1
+    assert NotebookRemoval(session).finish() == 1
     session.expire_all()
     assert session.get(Document, file["document_id"]) is None and session.get(Notebook, notebook_id) is None
 
@@ -543,7 +544,7 @@ def test_the_janitor_step_asks_again_for_a_failed_deletion(client, orgs, session
     session.commit()
     assert deletion.process_one() is False  # a failed deletion waits for a retry
 
-    deletion._sweep_notebooks()  # the janitor loop's step, not remove_deleted itself
+    deletion._sweep_notebooks()  # the janitor loop's step, not NotebookRemoval.finish itself
     _janitor()
     deletion._sweep_notebooks()
     session.expire_all()

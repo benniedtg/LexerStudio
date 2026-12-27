@@ -5,8 +5,8 @@ generated (89 documents in `backend/tests/fixtures/extract_golden/`), and Tier B
 and holdout halves). Constants are tuned on Tier A and Tier B's dev half; the holdout half runs once, after they are
 fixed. Numbers only: no value, quote or document text.
 
-Model server: a dev copy of the models app, `docintel-models-dev` (`DOCINTEL_MODELS_APP`), never production. Same
-image, models, pins and flags as `docintel-models`, pinned to an A10 (`DOCINTEL_MODELS_GPUS=A10`) so every run sees
+Model server: a dev copy of the models app, `lexer-studio-models-dev` (`LEXER_STUDIO_MODELS_APP`), never production. Same
+image, models, pins and flags as `lexer-studio-models`, pinned to an A10 (`LEXER_STUDIO_MODELS_GPUS=A10`) so every run sees
 the same card, with `--enable-prompt-tokens-details` added so replies report their cached prompt tokens. Sydney
 ingress, Asia-Pacific compute, as production, until an A10 shortage in `ap` on 2026-12-05 (then any region; the
 `ask` table says which runs); the Mac reaches it over the internet, as the VPS does.
@@ -20,7 +20,7 @@ Fixed in code from these measurements (each constant's comment points to its sec
 
 | Constant | Value | Section |
 |---|---|---|
-| `TOKENS_PER_CHAR`, `TABLE_TOKENS_PER_CHAR` | 0.33, 0.47 | Tier B dev, the first run |
+| `TOKENS_PER_CHAR`, `TABLE_TOKENS_PER_CHAR` | removed 2026-12-23: the server counts the tokens | Replies cut off |
 | `FRONT_TOKENS` | 1,000 | Tier B dev: the first page in every search context |
 | `CONTEXT_TOKENS` (B) | 5,000 | B |
 | `SEARCH_HITS` | 10 (not varied) | B |
@@ -204,7 +204,7 @@ Two changes after the first run, both in `extract/context.py`:
 
 ### A lone long request loses its container
 
-Found while setting up the thinking test, on a second dev copy (`docintel-models-dev-think`, same app code). A
+Found while setting up the thinking test, on a second dev copy (`lexer-studio-models-dev-think`, same app code). A
 request that runs past about 90 s with no other request arriving meanwhile is cut off: the client gets 503 or 502,
 and the container shuts down and restores from its snapshot. Measured with one synthetic request (no document text,
 `ignore_eos`, so its length is fixed):
@@ -435,13 +435,13 @@ extraction service (its agentic tier, its own parse, the same schema) ran on the
 
 | | Right | Wrong | Missed | Absent given a value | Right rate |
 |---|---|---|---|---|---|
-| docintel, `result` (verified values only) | 124 | 44 | 37 | 1 | 0.60 |
-| docintel, every value returned | 131 | 46 | 28 | 1 | 0.64 |
+| Lexer Studio, `result` (verified values only) | 124 | 44 | 37 | 1 | 0.60 |
+| Lexer Studio, every value returned | 131 | 46 | 28 | 1 | 0.64 |
 | hosted service | 190 | 11 | 3 | 2 | 0.92 |
 
 Right by field (of 13 documents; of 12 for invoice date and number, which a crease hides on one):
 
-| Field | docintel `result` | hosted |  | Field | docintel `result` | hosted |
+| Field | Lexer Studio `result` | hosted |  | Field | Lexer Studio `result` | hosted |
 |---|---|---|---|---|---|---|
 | invoice number | 9 | 12 |  | seller phone | 7 | 9 |
 | invoice date | 10 | 12 |  | buyer name | 5 | 13 |
@@ -452,7 +452,7 @@ Right by field (of 13 documents; of 12 for invoice date and number, which a crea
 | seller ABN | 5 | 10 |  | total | 10 | 13 |
 | seller address | 2 | 8 |  | amount due | 8 | 13 |
 
-Time per document: docintel 20.9 s mean (parse and extraction), the service 16.1 s (upload and extraction).
+Time per document: Lexer Studio 20.9 s mean (parse and extraction), the service 16.1 s (upload and extraction).
 
 - **`high` did not hold on photos.** 15 fields came back `high`: 11 right, 4 wrong (three amounts due given the
   subtotal, one ABN with a misread digit). On the Tier B holdout it was 61 / 0. A wrong value is `verified` when
@@ -529,3 +529,56 @@ Found and fixed: the last attempt against a model server that stays down logged 
 failed (`extract/job.py`). Left as they are: a retrying extraction reads `queued` with the last error and gives no
 next-attempt time; the failure message names the model server's endpoint (`/v1/chat/completions: ConnectError`), as
 the index and ask errors do.
+
+## Replies cut off (2026-12-23)
+
+A three-page equity research report came back `partial`: two of its three field groups failed with "The model's reply
+was cut off at 2048 tokens", though each answer needs under 1,500. The prompts were sized by guess, 0.33 tokens per
+character (0.47 in tables). Figures, dates and codes take more: the report was guessed at 4,941 tokens and holds 6,870,
+so its prompts left the reply less than the 2,048 tokens it was promised. Over 445 prompts logged in earlier runs the
+guess was off by -21% to +21% (p5, p95), at worst -46%.
+
+- **Counted, not guessed.** The VLM's own server counts the tokens (`/tokenize`, `gpu/models.py`) and gives the
+  longest prompt and reply it takes. No ratio and no model length is left in the code.
+- **A group cut off is asked again** for half its fields at a time, down to one, with the same context. Only a field
+  whose own answer is longer than a whole reply is an error.
+- **A list cut off** keeps the items its reply holds whole, and the model is asked for the others with the same
+  document before it. The list is then marked `truncated`, which Studio shows, as the model may end it early (below).
+- The job's budget allows three calls per group, one and its two halves.
+- A model's description of a figure no longer counts in the first page's share of a search context: on this report one
+  took 712 of its 1,000 tokens and left the headline out.
+
+Measured on a dev copy of the model server (A10):
+
+| Check | Result |
+|---|---|
+| Counted against used, every call of the report | Equal in 10 of 10 prompts |
+| The report again | No reply cut off, `succeeded`. The 74 values read before are unchanged; the 16 that had failed are answered, and the `guidance` list, unread before, has 5 items |
+| Tier B dev, same parses, before and after | 207 and 205 of 237 right, 16 and 15 verified but wrong. 14 answers differ, 9 of them for fields the document doesn't give |
+| Tier B dev, 8 documents with lists, before and after | Equal: 43 of 61 items matched, 57 of 100 cells right. No reply was cut off |
+| The same 8 with list replies held to 400 tokens instead of 3,072 | 4 lists read from text: one whole, three short (9 of 11, 2 of 4 and 2 of 12 items). Before, a list cut off had none |
+| Largest prompt and full reply | Before: 6,248 + 2,048 tokens, past the 8,192 limit. After: 5,795 + 2,048 |
+
+Tried for lists and dropped: reading each half of the document's lines on its own. Away from the rest of the document,
+the model filled a list of company guidance with rows of loss tables, each with a true quote, so marked verified.
+
+## Quotes cut at their limit (2026-12-24)
+
+The same report's `guidance` list had 5 items, all in one sentence, and 7 of its values came back `unverified`, so null
+in the result. A quote holds at most 120 characters in a list read from text (200 for a field). The model quotes the
+sentence from its start, so every quote ended before the second item's figures, and the check read only the quote.
+
+A quote with no room left for its line's next word was cut by the limit, and is now read on to the end of that line
+(`extract/verify.py`). A quote that ended by itself is still all the evidence there is. The length alone doesn't tell:
+a reply often stops a few characters early, when no token fits the room left.
+
+Every stored reply of the earlier Tier A and Tier B runs, checked again with the old and the new code (18,695 values):
+
+| | Before | After |
+|---|---|---|
+| Right values `unverified` | 142 | 103 |
+| Wrong values `unverified`, and values of absent fields | 86 and 77 | 86 and 77 |
+| Wrong values `verified`, and values of absent fields | 643 and 414 | 643 and 414 |
+
+The 39 that changed are all right: names, addresses and numbers of parties printed in one long line. On the report, the
+7 values are `verified`. Its `valuation_rationale` is still `unverified`: the model summed it up in its own words.

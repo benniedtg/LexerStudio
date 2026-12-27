@@ -2,10 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** "⋯" menu for one document. Its only action, for now, is permanent deletion. */
 const MENU_WIDTH = 192;
 
-export function DocumentActions({ label, onDelete }: { label: string; onDelete: () => void }) {
+/** "⋯" menu for one document: what can be done with it, then its permanent deletion. */
+export function DocumentActions({ label, actions = [], onDelete }: {
+  label: string;
+  actions?: { label: string; onSelect: () => void }[];
+  onDelete?: () => void;
+}) {
   // Fixed position from the button's rect, so scrolling containers (the documents table) never clip the menu.
   const [open, setOpen] = useState<{ top: number; left: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -39,7 +43,7 @@ export function DocumentActions({ label, onDelete }: { label: string; onDelete: 
         aria-haspopup="menu"
         aria-expanded={open !== null}
         aria-label={`Actions for ${label}`}
-        className="grid size-7 place-items-center rounded-lg text-ink-muted hover:text-ink hover:neu-raised-sm aria-expanded:neu-pressed"
+        className="grid size-7 place-items-center rounded-lg text-ink-muted hover:text-ink hover:bg-shade aria-expanded:bg-shade"
       >
         <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden>
           <circle cx="3" cy="8" r="1.4" />
@@ -51,20 +55,23 @@ export function DocumentActions({ label, onDelete }: { label: string; onDelete: 
         <div
           role="menu"
           style={{ position: "fixed", top: open.top, left: open.left, width: MENU_WIDTH }}
-          className="z-30 rounded-xl bg-panel p-1.5 neu-raised"
+          className="z-30 rounded-xl bg-panel p-1.5 floating"
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={(e) => {
-              e.preventDefault();
-              setOpen(null);
-              onDelete();
-            }}
-            className="w-full rounded-lg px-3 py-1.5 text-left text-sm text-red-300 hover:neu-inset"
-          >
-            Delete permanently
-          </button>
+          {[...actions, ...(onDelete ? [{ label: "Delete permanently", onSelect: onDelete, danger: true }] : [])].map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              role="menuitem"
+              onClick={(e) => {
+                e.preventDefault();
+                setOpen(null);
+                action.onSelect();
+              }}
+              className={`w-full rounded-lg px-3 py-1.5 text-left text-sm hover:bg-shade ${"danger" in action ? "text-red-300" : "text-ink"}`}
+            >
+              {action.label}
+            </button>
+          ))}
         </div>
       )}
     </div>

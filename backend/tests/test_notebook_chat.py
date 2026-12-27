@@ -8,13 +8,18 @@ import re
 import pytest
 from sqlalchemy import func, select, update
 
-from docintel import api, chat, deletion, notebooks
-from docintel.auth import SCOPE_DELETE, create_org
-from docintel.config import settings
-from docintel.db import ChunkRow, ChunkSet, Conversation, Document, Message, ModelServer, Notebook, SessionLocal, new_id
-from docintel.gpu import model_server as managed, models
-from docintel.retrieval import answer, search
-from docintel.schema import BBox, Block, Chunk, FullResult, GranularConfidence, ParseResponse
+from lexer_studio import api, deletion
+from lexer_studio.auth import SCOPE_DELETE, create_org
+from lexer_studio.config import settings
+from lexer_studio.db import ChunkRow, ChunkSet, Conversation, Document, Message, ModelServer, Notebook, SessionLocal, new_id
+from lexer_studio.gpu import model_server as managed, models
+from lexer_studio.notebooks.chat import MAX_QUESTION, Chat, FollowUp
+from lexer_studio.notebooks.configuration import NotebookConfig
+from lexer_studio.notebooks.notebook import Notebooks
+from lexer_studio.notebooks.removal import NotebookRemoval
+from lexer_studio.notebooks.search import FoundFile
+from lexer_studio.retrieval import answer, search
+from lexer_studio.schema import BBox, Block, Chunk, FullResult, GranularConfidence, ParseResponse
 from tests.conftest import auth
 from tests.test_notebook_search import _file, f, world  # noqa: F401 (world is a fixture)
 
@@ -39,7 +44,7 @@ def filed(client, session, model_server):
     """(key, org id, notebook id, brake file, fuel file): two ready files, in an organization that may delete."""
     org, key = create_org(session, "Org A", (SCOPE_DELETE,))
     org_id = org.id
-    notebook_id = notebooks.create(session, org_id, "N", notebooks.valid_config(None)).id
+    notebook_id = Notebooks(session, org_id).create("N", NotebookConfig.read(None)).id
     brake = _file(session, org_id, notebook_id, "x/brake.pdf", [BRAKE], title="Fleet ledger")
     fuel = _file(session, org_id, notebook_id, "y/fuel.pdf", [FUEL], title="Fuel policy")
     return key, org_id, notebook_id, brake, fuel
@@ -70,7 +75,7 @@ def _chats(server) -> list[str]:
 
 
 def _is_rewrite(prompt: str) -> bool:
-    return prompt.startswith(chat.REWRITE_INSTRUCTION)
+    return prompt.startswith(FollowUp.INSTRUCTION)
 
 
 def _passages(prompt: str) -> dict[int, tuple[str, str]]:
@@ -139,7 +144,7 @@ def test_another_orgs_or_a_deleting_notebooks_conversations_are_404(client, file
     cid = _new(client, key, notebook_id)
     assert _post(client, key, notebook_id, cid).status_code == 200
     other = create_org(session, "Org B")[1]
-    other_nb = notebooks.create(session, org_id, "Another", notebooks.valid_config(None)).id
+    other_nb = Notebooks(session, org_id).create("Another", NotebookConfig.read(None)).id
 
     def routes(k, nb, c):
         base = f"{_base(nb)}"
@@ -256,7 +261,7 @@ def test_the_model_saying_not_found_is_stored_and_a_later_rewrite_sees_it(client
     _post(client, key, notebook_id, cid, "And then? brake")
 
     assert (first["status"], first["content"]) == ("not_found", None)
-    assert chat.NO_ANSWER in _chats(model_server)[1]
+    assert FollowUp.NO_ANSWER in _chats(model_server)[1]
 
 
 def _blocked(session, monkeypatch, *docs):
@@ -397,7 +402,7 @@ def test_a_message_while_another_is_in_progress_is_409_conversation_busy(client,
 def test_a_conversation_holds_at_most_500_messages(client, filed, session, model_server, monkeypatch):
     key, _, notebook_id, *_ = filed
     scripted(model_server)
-    monkeypatch.setattr(chat, "MAX_MESSAGES", 4)
+    monkeypatch.setattr(Chat, "MAX_MESSAGES", 4)
     cid = _new(client, key, notebook_id)
 
     codes = [_post(client, key, notebook_id, cid).status_code for _ in range(2)]  # a message adds two
@@ -408,7 +413,7 @@ def test_a_conversation_holds_at_most_500_messages(client, filed, session, model
 
 
 def test_the_limits_are_the_specified_ones():
-    assert (chat.MAX_MESSAGES, chat.HISTORY, chat.TITLE_CHARS, chat.MAX_QUESTION) == (500, 6, 80, 1000)
+    assert (Chat.MAX_MESSAGES, Chat.HISTORY, Chat.TITLE_CHARS, MAX_QUESTION) == (500, 6, 80, 1000)
 
 
 # --- failures store nothing --------------------------------------------------------------------------------------
@@ -527,7 +532,7 @@ def test_the_janitor_purges_conversations_and_messages_before_the_notebook_row(c
     scripted(model_server)
     cid = _new(client, key, notebook_id)
     _post(client, key, notebook_id, cid)
-    other_nb = notebooks.create(session, org_id, "Other", notebooks.valid_config(None)).id
+    other_nb = Notebooks(session, org_id).create("Other", NotebookConfig.read(None)).id
     kept = _new(client, key, other_nb)
     _post(client, key, other_nb, kept)
 
@@ -537,7 +542,7 @@ def test_the_janitor_purges_conversations_and_messages_before_the_notebook_row(c
     for _ in range(50):
         if not deletion.process_one():
             break
-    assert notebooks.remove_deleted(session) == 1
+    assert NotebookRemoval(session).finish() == 1
 
     session.expire_all()
     assert session.get(Notebook, notebook_id) is None
@@ -643,13 +648,13 @@ def test_the_log_line_has_ids_and_counts_and_never_a_message_an_answer_a_quote_a
     assert second["question"].endswith("REWRITTEN")
     for text in (first, "giraffe", "REWRITTEN", "distinctive answer", BRAKE, "x/", "brake.pdf", "Fleet ledger", "prefix"):
         assert text not in caplog.text, text
-    lines = [r.getMessage() for r in caplog.records if r.name == "docintel.api" and cid in r.getMessage()]
+    lines = [r.getMessage() for r in caplog.records if r.name == "lexer_studio.api" and cid in r.getMessage()]
     assert len(lines) == 2 and notebook_id in lines[0] and second["id"] in lines[1]
     assert "rewrite no" in lines[0] and "rewrite yes" in lines[1] and "1 passages" in lines[0] and "tokens" in lines[0]
 
 
 def test_the_per_document_prompt_is_unchanged_and_a_notebook_prompt_names_each_file():
-    from docintel.schema import SearchHit
+    from lexer_studio.schema import SearchHit
 
     hits = [
         SearchHit(chunk_id="c1", kind="chunk", score=0.9, content="First text.", pages=[2], blocks=[]),
@@ -695,15 +700,15 @@ def test_the_prompt_says_what_a_file_is_with_the_guide_of_the_set_it_answers_fro
 
 def test_a_file_label_is_its_path_and_guide_else_title_each_cut():
     doc = Document(filename="x.pdf", notebook_path="a/b/x.pdf", title="Alpha")
-    assert notebooks.file_label(doc) == notebooks.file_label(doc, "") == ("a/b/x.pdf", "Alpha")
-    assert notebooks.file_label(doc, "Annual report of Beta") == ("a/b/x.pdf", "Annual report of Beta")
+    assert FoundFile(doc).label == FoundFile(doc, "").label == ("a/b/x.pdf", "Alpha")
+    assert FoundFile(doc, "Annual report of Beta").label == ("a/b/x.pdf", "Annual report of Beta")
     doc.title = None
-    assert notebooks.file_label(doc) == ("a/b/x.pdf", "x")
+    assert FoundFile(doc).label == ("a/b/x.pdf", "x")
 
     doc.notebook_path, doc.title = "d" * 300 + "/x.pdf", "T" * 300
-    path, title = notebooks.file_label(doc)
-    assert path == "…" + doc.notebook_path[-notebooks.LABEL_PATH:] and path.endswith("/x.pdf")
-    assert title == "T" * notebooks.LABEL_TITLE
+    path, title = FoundFile(doc).label
+    assert path == "…" + doc.notebook_path[-FoundFile.LABEL_PATH:] and path.endswith("/x.pdf")
+    assert title == "T" * FoundFile.LABEL_TITLE
 
 
 # --- review fixes ------------------------------------------------------------------------------------------------
@@ -794,13 +799,13 @@ def test_a_failed_message_logs_its_ids_the_error_and_seconds_only(client, filed,
         missing = _post(client, key, notebook_id, "conv_none", QUESTION)
 
     assert (r.status_code, missing.status_code) == (502, 404)
-    lines = [x.getMessage() for x in caplog.records if x.name == "docintel.api" and "failed" in x.getMessage()]
+    lines = [x.getMessage() for x in caplog.records if x.name == "lexer_studio.api" and "failed" in x.getMessage()]
     assert any(cid in x and "answer_failed" in x and " s" in x for x in lines) and any("not_found" in x for x in lines)
     assert "private question" not in caplog.text and "secret reply" not in caplog.text
 
 
 def test_block_ids_repeat_from_file_to_file_so_budget_only_dedupes_within_a_chunk_set():
-    from docintel.schema import Cite, SearchHit
+    from lexer_studio.schema import Cite, SearchHit
 
     box = BBox(left=0, top=0, width=1, height=1, page=1, original_page=1)
 
@@ -817,7 +822,7 @@ def test_block_ids_repeat_from_file_to_file_so_budget_only_dedupes_within_a_chun
 
 
 def test_a_passage_with_no_pages_below_the_threshold_abstains_without_building_the_prompt():
-    from docintel.schema import SearchHit
+    from lexer_studio.schema import SearchHit
 
     weak = SearchHit(chunk_id="c", kind="chunk", score=0.0, content="x", pages=[], blocks=[])
     out = answer.respond([weak], lambda: 1 / 0, lambda hit: None, "search", 0.0)  # the prompt would raise
@@ -962,7 +967,7 @@ def test_a_detailed_reply_without_points_is_not_found(client, filed, model_serve
 
 @pytest.mark.parametrize("logprobs, calls", [((-0.01, -0.01), 2), ((-0.01, -0.5), 6)])  # 0.99 sure of both; 0.6 of one
 def test_only_a_sure_no_of_every_part_stops_a_detailed_answer_before_it_is_written(monkeypatch, logprobs, calls):
-    from docintel.gpu import models
+    from lexer_studio.gpu import models
 
     sent = []
 
@@ -985,7 +990,7 @@ def test_only_a_sure_no_of_every_part_stops_a_detailed_answer_before_it_is_writt
 
 
 def _hits(*texts):
-    from docintel.schema import SearchHit
+    from lexer_studio.schema import SearchHit
 
     return [SearchHit(chunk_id=f"c{i}", kind="chunk", score=0.9, content=t, pages=[1], blocks=[]) for i, t in enumerate(texts)]
 
@@ -993,7 +998,7 @@ def _hits(*texts):
 def test_a_prompt_the_model_has_no_room_for_is_sent_again_with_fewer_passages(monkeypatch):
     import httpx
 
-    from docintel.gpu import models
+    from lexer_studio.gpu import models
 
     sent = []
 
@@ -1009,7 +1014,7 @@ def test_a_prompt_the_model_has_no_room_for_is_sent_again_with_fewer_passages(mo
 
 
 def test_each_call_reads_its_part_and_points_cite_passages_by_their_number_among_all(monkeypatch):
-    from docintel.gpu import models
+    from lexer_studio.gpu import models
 
     texts = [f"{name} " + "x" * (answer.DETAIL_PART_CHARS // 2) for name in ("first", "second", "third")]
 
@@ -1180,7 +1185,7 @@ def test_a_formula_in_a_heading_takes_that_form_too():
 
 
 def test_a_reference_list_is_left_out_of_what_a_detailed_answer_reads(session, world):
-    from docintel.schema import SearchHit
+    from lexer_studio.schema import SearchHit
 
     _, org_id, notebook_id = world
     _file(session, org_id, notebook_id, "paper.pdf", [

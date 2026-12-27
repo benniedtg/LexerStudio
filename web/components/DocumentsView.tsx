@@ -10,11 +10,12 @@ import { DeleteDialog } from "@/components/DeleteDialog";
 import { DocumentActions } from "@/components/DocumentActions";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, isActive, jobProgress, pageImageUrl } from "@/lib/api";
-import type { DocumentInfo } from "@/lib/types";
+import type { DocumentInfo, ListedDocument } from "@/lib/types";
 import { useCanDelete } from "@/lib/useCanDelete";
+import { useCanSplit } from "@/lib/useCanSplit";
 
 type ViewMode = "list" | "grid";
-const VIEW_KEY = "docintel.documents.view";
+const VIEW_KEY = "lexer-studio.documents.view";
 
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -29,6 +30,8 @@ function formatAge(iso: string) {
 }
 
 const typeLabel = (d: DocumentInfo) => d.content_type.replace("application/", "").replace("image/", "");
+/** The result of the document's last process. */
+const resultHref = (d: ListedDocument) => (d.last_process === "parse" ? `/documents/${d.id}` : `/${d.last_process}?document=${d.id}`);
 const hasPages = (d: DocumentInfo) => d.job?.status === "succeeded" || d.job?.status === "partial";
 
 function readView(): ViewMode {
@@ -41,17 +44,18 @@ function readView(): ViewMode {
 
 export function DocumentsView() {
   const router = useRouter();
-  const [docs, setDocs] = useState<DocumentInfo[] | null>(null);
+  const [docs, setDocs] = useState<ListedDocument[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // bump to refetch
   const [view, setView] = useState<ViewMode>("list");
   const [deleting, setDeleting] = useState<DocumentInfo | null>(null);
   const canDelete = useCanDelete();
+  const canSplit = useCanSplit();
   const onDelete = canDelete ? setDeleting : undefined;
 
   useEffect(() => {
     let ignore = false;
-    api<{ documents: DocumentInfo[] }>("/documents?limit=200")
+    api<{ documents: ListedDocument[] }>("/documents?limit=200")
       .then((res) => {
         if (ignore) return;
         setDocs(res.documents);
@@ -96,15 +100,15 @@ export function DocumentsView() {
             </div>
             <div className="flex items-center gap-2">
               <ViewToggle view={view} onChange={changeView} />
-              {/* Parse and Extract each open their own start page. */}
-              <CreateProcessMenu onPick={(kind) => router.push(kind === "extract" ? "/extract" : "/process")} />
+              {/* Each process opens its own start page. */}
+              <CreateProcessMenu canSplit={canSplit} onPick={(kind) => router.push(kind === "parse" ? "/process" : `/${kind}`)} />
             </div>
           </div>
 
           {loadError && <p className="rounded-lg border border-red-400/30 bg-red-400/15 p-4 text-sm text-red-300">Could not load documents: {loadError}</p>}
           {!loadError && docs === null && <p className="text-sm text-ink-muted">Loading…</p>}
           {docs?.length === 0 && (
-            <div className="rounded-2xl p-10 text-center text-sm text-ink-muted neu-inset">
+            <div className="rounded-2xl p-10 text-center text-sm text-ink-muted well">
               No documents yet. Use <span className="font-medium text-ink">Create process</span> to upload your first files.
             </div>
           )}
@@ -125,13 +129,13 @@ function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (v: ViewMode
       aria-label={label}
       aria-pressed={view === mode}
       title={label}
-      className={`grid size-7 place-items-center rounded-lg ${view === mode ? "text-accent neu-pressed" : "text-ink-muted hover:text-ink"}`}
+      className={`grid size-7 place-items-center rounded-lg ${view === mode ? "bg-accent/15 text-accent" : "text-ink-muted hover:text-ink"}`}
     >
       {icon}
     </button>
   );
   return (
-    <div className="flex h-9 items-center gap-0.5 rounded-xl p-1 neu-raised-sm">
+    <div className="flex h-9 items-center gap-0.5 rounded-xl p-1 edged">
       {option(
         "list",
         "List view",
@@ -169,9 +173,9 @@ function Status({ doc }: { doc: DocumentInfo }) {
 
 type OnDelete = ((doc: DocumentInfo) => void) | undefined;
 
-function ListView({ docs, onDelete }: { docs: DocumentInfo[]; onDelete: OnDelete }) {
+function ListView({ docs, onDelete }: { docs: ListedDocument[]; onDelete: OnDelete }) {
   return (
-    <div className="overflow-x-auto rounded-2xl bg-panel neu-raised">
+    <div className="overflow-x-auto rounded-2xl bg-panel edged">
       <table className="w-full text-sm">
         <thead className="border-b border-edge text-left text-xs text-ink-muted">
           <tr>
@@ -189,7 +193,7 @@ function ListView({ docs, onDelete }: { docs: DocumentInfo[]; onDelete: OnDelete
             return (
               <tr key={d.id} className="hover:bg-shade/50">
                 <td className="px-4 py-2.5">
-                  <Link href={`/documents/${d.id}`} className="font-medium text-ink hover:text-accent">
+                  <Link href={resultHref(d)} className="font-medium text-ink hover:text-accent">
                     {d.filename}
                   </Link>
                   <div className="text-xs text-ink-muted">
@@ -205,7 +209,7 @@ function ListView({ docs, onDelete }: { docs: DocumentInfo[]; onDelete: OnDelete
                     <>
                       {stats.blocks}
                       {stats.low_confidence_blocks > 0 && (
-                        <span className="ml-1 text-xs text-amber-300">({stats.low_confidence_blocks} low)</span>
+                        <span className="ml-1 text-xs text-warn">({stats.low_confidence_blocks} low)</span>
                       )}
                     </>
                   ) : (
@@ -227,26 +231,26 @@ function ListView({ docs, onDelete }: { docs: DocumentInfo[]; onDelete: OnDelete
   );
 }
 
-function GridView({ docs, onDelete }: { docs: DocumentInfo[]; onDelete: OnDelete }) {
+function GridView({ docs, onDelete }: { docs: ListedDocument[]; onDelete: OnDelete }) {
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4">
       {docs.map((d) => (
         <li key={d.id} className="relative">
           {onDelete && (
-            <div className="absolute right-4 top-4 z-10 rounded-lg bg-surface/90 neu-raised-sm">
+            <div className="absolute right-4 top-4 z-10 rounded-lg bg-surface/90 edged">
               <DocumentActions label={d.filename} onDelete={() => onDelete(d)} />
             </div>
           )}
           <Link
-            href={`/documents/${d.id}`}
-            className="group block overflow-hidden rounded-2xl bg-panel p-2.5 neu-raised transition active:neu-pressed"
+            href={resultHref(d)}
+            className="group block overflow-hidden rounded-2xl bg-panel p-2.5 edged transition hover:edged-strong active:bg-shade"
           >
-            <div className="relative aspect-[3/4] overflow-hidden rounded-xl neu-inset">
+            <div className="relative aspect-[3/4] overflow-hidden rounded-xl well">
               {hasPages(d) ? (
                 <Image src={pageImageUrl(d.id, 1)} alt="" fill unoptimized sizes="240px" className="object-cover object-top" />
               ) : (
                 <div className="grid h-full place-items-center">
-                  <span className="rounded-md px-2 py-1 text-xs font-medium uppercase text-ink-muted neu-raised-sm">
+                  <span className="rounded-md px-2 py-1 text-xs font-medium uppercase text-ink-muted edged">
                     {typeLabel(d)}
                   </span>
                 </div>

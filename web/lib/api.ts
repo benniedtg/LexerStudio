@@ -8,6 +8,8 @@ import type {
   ExtractionOut,
   ExtractOut,
   Job,
+  JobResult,
+  ParseMode,
   Conversation,
   ConversationDetail,
   ModelServer,
@@ -20,6 +22,9 @@ import type {
   RetrievalConfig,
   SchemaIssue,
   SearchOut,
+  SplitOut,
+  SplitSettings,
+  SplitSummary,
   SyncPlan,
   TagCount,
   Tags,
@@ -36,7 +41,7 @@ export class ApiError extends Error {
     public jobId: string | null = null,
     /** Seconds until the search server is ready, on 503 model_server_starting. */
     public etaS: number | null = null,
-    /** Per-path problems, on 400 invalid_schema and unsupported_schema. */
+    /** Per-path problems, on 400 invalid_schema and unsupported_schema, and (path and message only) invalid_categories. */
     public issues: SchemaIssue[] | null = null,
   ) {
     super(message);
@@ -59,11 +64,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export const fileUrl = (docId: string, name: "file" | "pdf") => `/api/v1/documents/${docId}/${name}`;
 export const pageImageUrl = (docId: string, page: number) => `/api/v1/documents/${docId}/pages/${page}/image`;
 /** Files of one published parse result: they never change, whatever later parses do. */
 export const resultPageImageUrl = (resultId: string, page: number) => `/api/v1/parse_results/${resultId}/pages/${page}/image`;
-export const resultPdfUrl = (resultId: string) => `/api/v1/parse_results/${resultId}/pdf`;
+
+/** A parse job and what it read, page by page: the JSON tab and its download. */
+export const getJobResult = (jobId: string) => api<JobResult>(`/jobs/${jobId}/result`);
 
 export const isActive = (status?: string) => status === "queued" || status === "running";
 
@@ -75,6 +81,9 @@ const STAGES: Record<NonNullable<Job["stage"]>, string> = {
   ocr: "Running OCR on hard-to-read pages",
   vlm: "Enhancing results with the VLM",
   finishing: "Finishing",
+  starting: "Starting the model server",
+  deciding: "Finding where each document starts",
+  naming: "Matching documents to categories",
 };
 
 /** What an active parse is doing and its estimated time left, e.g. "Reading tables · about 3 min left". */
@@ -83,7 +92,7 @@ export function jobProgress(job: Job | null | undefined): string | null {
   return stageLabel(job.stage ?? (job.status === "queued" ? "queued" : "preparing"), job.eta_s);
 }
 
-/** A parse stage and its estimated time left, as `jobProgress` words them. */
+/** A stage and its estimated time left, as `jobProgress` words them. */
 export function stageLabel(stageName: keyof typeof STAGES, etaS?: number | null): string {
   const stage = STAGES[stageName];
   if (etaS == null) return stage;
@@ -148,6 +157,10 @@ export const batchExportUrl = (id: string) => `/api/v1/processes/${encodeURIComp
 export const startParse = (docId: string, retrieval?: RetrievalConfig) =>
   api<Job>(`/documents/${docId}/parse`, retrieval ? postJson({ retrieval }) : { method: "POST" });
 
+/** Parse with the given mode; the document's other settings are kept. */
+export const parseWithMode = (docId: string, mode: ParseMode) =>
+  api<Job>(`/documents/${docId}/parse`, postJson({ parsing: { mode } }));
+
 export const searchDocument = (docId: string, query: string, limit = 10) =>
   api<SearchOut>(`/documents/${docId}/search`, postJson({ query, limit }));
 
@@ -187,6 +200,17 @@ export const getExtraction = (id: string, expand?: string) =>
   api<ExtractionOut>(`/extractions/${id}${expand ? `?expand=${expand}` : ""}`);
 export const listExtractions = (docId: string) => api<ExtractionList>(`/documents/${docId}/extractions`);
 
+/**
+ * Split a document into the documents inside it. An identical split that is queued, running or done is returned
+ * instead of a new one. A document still parsing is accepted: the split waits for it.
+ */
+export const startSplit = (documentId: string, settings: SplitSettings) =>
+  api<{ split: SplitSummary; job: Job; reused: boolean }>("/split", postJson({ document_id: documentId, ...settings }));
+export const getSplit = (id: string) => api<SplitOut>(`/splits/${id}`);
+/** The document's newest split, or null when it has none. */
+export const newestSplit = (docId: string) =>
+  api<{ splits: SplitSummary[] }>(`/documents/${docId}/splits?limit=1`).then((l) => l.splits[0] ?? null);
+
 /** The model server behind indexing and search. A warm-up starts it (when it is managed) before anything waits. */
 export const getModelServer = () => api<ModelServer>("/model-server");
 export const warmModelServer = () => api<ModelServer>("/model-server/warm", { method: "POST" });
@@ -197,7 +221,7 @@ export const DEFAULT_RETRIEVAL: RetrievalConfig = { enabled: false, chunking: { 
 export const CHUNK_SIZE = { min: 200, max: 8000, step: 50 };
 
 export const SCOPE_DELETE = "documents:delete";
-export const getMe = () => api<{ org_id: string; scopes: string[] }>("/me");
+export const getMe = () => api<{ org_id: string; scopes: string[]; split: boolean }>("/me");
 
 /** Permanently delete a document. Access is revoked when this returns; cleanup continues server-side. */
 export async function deleteDocument(docId: string): Promise<void> {

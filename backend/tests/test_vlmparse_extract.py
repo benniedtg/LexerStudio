@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from docintel.extract.run import extract
-from docintel.extract.schema import compile_schema
-from docintel.retrieval.answer import normalize
+from lexer_studio.extract.run import extract
+from lexer_studio.extract.schema import compile_schema
+from lexer_studio.retrieval.answer import normalize
 from tests.test_extract_run import document_lines, stub_chat
 from tests.vlmparse_data import MODELS
 from tests.vlmparse_recorded import RecordedClient, parse_vlm
@@ -20,7 +20,7 @@ STEM = "invoice_classic_s1"
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_extraction_reads_the_tables_and_cells_of_a_vlm_parse(model, tmp_path, monkeypatch):
+def test_extraction_reads_the_tables_and_cells_of_a_vlm_parse(model, tmp_path, monkeypatch, model_server):
     golden = json.loads(GOLDEN.read_text())
     response = parse_vlm(STEM, tmp_path, RecordedClient(model, STEM))
     assert {p.stage for p in response.processing.passes} == {"vlm_parse"}

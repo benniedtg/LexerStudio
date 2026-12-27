@@ -6,12 +6,14 @@ from datetime import datetime
 import pytest
 from sqlalchemy import text, update
 
-from docintel import notebooks
-from docintel.auth import create_org
-from docintel.config import settings
-from docintel.db import ChunkRow, ChunkSet, Document, Job, ModelServer, Notebook, ParseResult, new_id
-from docintel.gpu import model_server as managed
-from docintel.retrieval import indexing, search
+from lexer_studio.auth import create_org
+from lexer_studio.config import settings
+from lexer_studio.db import ChunkRow, ChunkSet, Document, Job, ModelServer, Notebook, ParseResult, new_id
+from lexer_studio.gpu import model_server as managed
+from lexer_studio.notebooks.configuration import NotebookConfig
+from lexer_studio.notebooks.notebook import Notebooks
+from lexer_studio.notebooks.search import ServingSets
+from lexer_studio.retrieval import indexing, search
 from tests.conftest import auth, bag_vector
 
 
@@ -66,7 +68,7 @@ def _file(session, org_id, notebook_id, path, texts=None, *, ready=True, **field
 def world(client, session, model_server):
     """(key, org id, notebook id) of a fresh organization with an empty notebook."""
     org, key = create_org(session, "Org A")
-    notebook = notebooks.create(session, org.id, "N", notebooks.valid_config(None))
+    notebook = Notebooks(session, org.id).create("N", NotebookConfig.read(None))
     return key, org.id, notebook.id
 
 
@@ -85,7 +87,7 @@ def test_search_over_many_sets_draws_candidates_from_all_and_says_where_each_hit
     _, org_id, notebook_id = world
     a = _file(session, org_id, notebook_id, "a.pdf", ["fuel limit for diesel vans", "depot opening hours"])
     b = _file(session, org_id, notebook_id, "b.pdf", ["fuel card lost at the depot", "weekend pickup deadline"])
-    sets = notebooks.serving_sets(session, org_id, [a.id, b.id])
+    sets = ServingSets(session, org_id).of([a.id, b.id])
 
     hits = search.run(session, [sets[a.id], sets[b.id]], "fuel", limit=10)
 
@@ -101,7 +103,7 @@ def test_with_one_set_only_that_sets_entries_are_found_in_a_fixed_order(world, s
     _, org_id, notebook_id = world
     a = _file(session, org_id, notebook_id, "a.pdf", ["fuel limit for diesel vans", "depot opening hours"])
     b = _file(session, org_id, notebook_id, "b.pdf", ["fuel card lost at the depot"])
-    sets = notebooks.serving_sets(session, org_id, [a.id, b.id])
+    sets = ServingSets(session, org_id).of([a.id, b.id])
 
     def contents(mode, query):
         return [h.content for h in search.run(session, [sets[a.id]], query, mode=mode)]
@@ -117,7 +119,7 @@ def test_page_summaries_are_found_by_their_own_search_only(world, session):
     first, second = (_file(session, org_id, notebook_id, f"{n}.pdf", ["pump text", "pump summary"]) for n in "ab")
     session.execute(update(ChunkRow).where(ChunkRow.content == "pump summary").values(kind="page"))
     session.commit()
-    sets = list(notebooks.serving_sets(session, org_id, [first.id, second.id]).values())
+    sets = list(ServingSets(session, org_id).of([first.id, second.id]).values())
 
     for mode in ("keyword", "vector", "fused", "full"):
         assert [h.content for h in search.run(session, sets, "pump summary", mode)] == ["pump text"] * 2
@@ -130,7 +132,7 @@ def test_the_candidate_cap_is_over_all_the_sets_not_per_set(world, session):
     many = [f"common fuel entry number {i}" for i in range(60)]
     a = _file(session, org_id, notebook_id, "a.pdf", many)
     b = _file(session, org_id, notebook_id, "b.pdf", many)
-    sets = notebooks.serving_sets(session, org_id, [a.id, b.id])
+    sets = ServingSets(session, org_id).of([a.id, b.id])
     in_sets = search._in_sets(list(sets.values()))
 
     vector = session.execute(search.vector_candidates(in_sets, bag_vector("common fuel entry"))).all()
@@ -143,7 +145,7 @@ def test_the_candidate_cap_is_over_all_the_sets_not_per_set(world, session):
 def test_a_search_sent_many_times_is_still_planned_with_its_values(world, session):
     _, org_id, notebook_id = world
     a = _file(session, org_id, notebook_id, "a.pdf", ["fuel limit for diesel vans", "depot opening hours"])
-    sets = notebooks.serving_sets(session, org_id, [a.id])
+    sets = ServingSets(session, org_id).of([a.id])
 
     for _ in range(12):  # prepared from the 6th on; Postgres may plan one without its values from its 6th run on
         search.run(session, [sets[a.id]], "fuel depot")
@@ -182,7 +184,7 @@ def test_document_ids_narrow_the_scope_and_must_be_current_files_of_the_notebook
     key, org_id, notebook_id = world
     a = _file(session, org_id, notebook_id, "a.pdf")
     b = _file(session, org_id, notebook_id, "b.pdf")
-    other = notebooks.create(session, org_id, "Other", notebooks.valid_config(None))
+    other = Notebooks(session, org_id).create("Other", NotebookConfig.read(None))
     elsewhere = _file(session, org_id, other.id, "c.pdf")
 
     only_b = _search(client, key, notebook_id, document_ids=[b.id])
@@ -244,10 +246,10 @@ def test_a_replaced_file_serves_while_its_replacement_is_pending(client, world, 
 def test_other_organizations_and_notebooks_are_never_searched(client, world, session):
     key, org_id, notebook_id = world
     mine = _file(session, org_id, notebook_id, "mine.pdf")
-    other = notebooks.create(session, org_id, "Other", notebooks.valid_config(None))
+    other = Notebooks(session, org_id).create("Other", NotebookConfig.read(None))
     _file(session, org_id, other.id, "elsewhere.pdf")
     org_b, key_b = create_org(session, "Org B")
-    theirs = notebooks.create(session, org_b.id, "B", notebooks.valid_config(None))
+    theirs = Notebooks(session, org_b.id).create("B", NotebookConfig.read(None))
     _file(session, org_b.id, theirs.id, "theirs.pdf")
 
     assert _paths(_search(client, key, notebook_id)) == {"mine.pdf"}
@@ -527,7 +529,7 @@ def test_managed_search_with_nothing_to_search_starts_nothing(client, world, ses
 
 def test_the_log_line_has_ids_and_counts_and_never_the_query_filters_paths_or_titles(client, filed, caplog):
     key, notebook_id = filed
-    caplog.set_level(logging.INFO, logger="docintel")
+    caplog.set_level(logging.INFO, logger="lexer_studio")
     secret_query = "zorblax quindle"
 
     r = _search(
