@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 50
     max_pages: int = 500
-    # Current files a notebook may hold (notebooks.py).
+    # Current files a notebook may hold (notebooks/files.py).
     notebook_max_files: int = 200
 
     # Pages are converted in chunks of at most chunk_pages (engine.convert). A chunk may take guard_s_per_page seconds

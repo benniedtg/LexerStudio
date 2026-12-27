@@ -221,7 +221,7 @@ class Document(Base):
     retention_hours: Mapped[float | None] = mapped_column(Float)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # Notebook membership (notebooks.py): the folder, the relative path inside it, and the notebook config version the
+    # Notebook membership (notebooks/): the folder, the relative path inside it, and the notebook config version the
     # document's result was made with. replaces_id: the file this one will replace once indexed (N2).
     notebook_id: Mapped[str | None] = mapped_column(ForeignKey("notebooks.id", name="fk_documents_notebook"))
     notebook_path: Mapped[str | None] = mapped_column(String(500))
@@ -235,7 +235,7 @@ class Document(Base):
 
 
 class Notebook(Base):
-    """A folder of files kept parsed and indexed as one (notebooks.py). Its config is copied into each file's document."""
+    """A folder of files kept parsed and indexed as one (notebooks/). Its config is copied into each file's document."""
 
     __tablename__ = "notebooks"
 
@@ -252,7 +252,7 @@ class Notebook(Base):
 
 
 class Conversation(Base):
-    """A chat over a notebook (chat.py). Its messages are content: deleted with it, never logged."""
+    """A chat over a notebook (notebooks/chat.py). Its messages are content: deleted with it, never logged."""
 
     __tablename__ = "conversations"
     __table_args__ = (Index("ix_conversations_notebook", "notebook_id"),)

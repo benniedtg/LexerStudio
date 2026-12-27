@@ -105,11 +105,11 @@ def test_each_filtered_questions_scope_is_what_its_filters_and_ticked_files_leav
 
 
 def test_filters_in_the_golden_set_pass_the_servers_validation(golden):
-    from lexer_studio import notebooks
+    from lexer_studio.notebooks.filters import Filter
 
     for q in golden["queries"]:
         if q["type"] == "filtered":
-            assert len(notebooks.valid_filters(q.get("filters"))) == len(q.get("filters", []))
+            assert len(Filter.read_all(q.get("filters"))) == len(q.get("filters", []))
 
 
 def _broken(golden, change) -> dict:

@@ -8,11 +8,16 @@ import re
 import pytest
 from sqlalchemy import func, select, update
 
-from lexer_studio import api, chat, deletion, notebooks
+from lexer_studio import api, deletion
 from lexer_studio.auth import SCOPE_DELETE, create_org
 from lexer_studio.config import settings
 from lexer_studio.db import ChunkRow, ChunkSet, Conversation, Document, Message, ModelServer, Notebook, SessionLocal, new_id
 from lexer_studio.gpu import model_server as managed, models
+from lexer_studio.notebooks.chat import MAX_QUESTION, Chat, FollowUp
+from lexer_studio.notebooks.configuration import NotebookConfig
+from lexer_studio.notebooks.notebook import Notebooks
+from lexer_studio.notebooks.removal import NotebookRemoval
+from lexer_studio.notebooks.search import FoundFile
 from lexer_studio.retrieval import answer, search
 from lexer_studio.schema import BBox, Block, Chunk, FullResult, GranularConfidence, ParseResponse
 from tests.conftest import auth
@@ -39,7 +44,7 @@ def filed(client, session, model_server):
     """(key, org id, notebook id, brake file, fuel file): two ready files, in an organization that may delete."""
     org, key = create_org(session, "Org A", (SCOPE_DELETE,))
     org_id = org.id
-    notebook_id = notebooks.create(session, org_id, "N", notebooks.valid_config(None)).id
+    notebook_id = Notebooks(session, org_id).create("N", NotebookConfig.read(None)).id
     brake = _file(session, org_id, notebook_id, "x/brake.pdf", [BRAKE], title="Fleet ledger")
     fuel = _file(session, org_id, notebook_id, "y/fuel.pdf", [FUEL], title="Fuel policy")
     return key, org_id, notebook_id, brake, fuel
@@ -70,7 +75,7 @@ def _chats(server) -> list[str]:
 
 
 def _is_rewrite(prompt: str) -> bool:
-    return prompt.startswith(chat.REWRITE_INSTRUCTION)
+    return prompt.startswith(FollowUp.INSTRUCTION)
 
 
 def _passages(prompt: str) -> dict[int, tuple[str, str]]:
@@ -139,7 +144,7 @@ def test_another_orgs_or_a_deleting_notebooks_conversations_are_404(client, file
     cid = _new(client, key, notebook_id)
     assert _post(client, key, notebook_id, cid).status_code == 200
     other = create_org(session, "Org B")[1]
-    other_nb = notebooks.create(session, org_id, "Another", notebooks.valid_config(None)).id
+    other_nb = Notebooks(session, org_id).create("Another", NotebookConfig.read(None)).id
 
     def routes(k, nb, c):
         base = f"{_base(nb)}"
@@ -255,7 +260,7 @@ def test_the_model_saying_not_found_is_stored_and_a_later_rewrite_sees_it(client
     _post(client, key, notebook_id, cid, "And then? brake")
 
     assert (first["status"], first["content"]) == ("not_found", None)
-    assert chat.NO_ANSWER in _chats(model_server)[1]
+    assert FollowUp.NO_ANSWER in _chats(model_server)[1]
 
 
 def _blocked(session, monkeypatch, *docs):
@@ -396,7 +401,7 @@ def test_a_message_while_another_is_in_progress_is_409_conversation_busy(client,
 def test_a_conversation_holds_at_most_500_messages(client, filed, session, model_server, monkeypatch):
     key, _, notebook_id, *_ = filed
     scripted(model_server)
-    monkeypatch.setattr(chat, "MAX_MESSAGES", 4)
+    monkeypatch.setattr(Chat, "MAX_MESSAGES", 4)
     cid = _new(client, key, notebook_id)
 
     codes = [_post(client, key, notebook_id, cid).status_code for _ in range(2)]  # a message adds two
@@ -407,7 +412,7 @@ def test_a_conversation_holds_at_most_500_messages(client, filed, session, model
 
 
 def test_the_limits_are_the_specified_ones():
-    assert (chat.MAX_MESSAGES, chat.HISTORY, chat.TITLE_CHARS, chat.MAX_QUESTION) == (500, 6, 80, 1000)
+    assert (Chat.MAX_MESSAGES, Chat.HISTORY, Chat.TITLE_CHARS, MAX_QUESTION) == (500, 6, 80, 1000)
 
 
 # --- failures store nothing --------------------------------------------------------------------------------------
@@ -526,7 +531,7 @@ def test_the_janitor_purges_conversations_and_messages_before_the_notebook_row(c
     scripted(model_server)
     cid = _new(client, key, notebook_id)
     _post(client, key, notebook_id, cid)
-    other_nb = notebooks.create(session, org_id, "Other", notebooks.valid_config(None)).id
+    other_nb = Notebooks(session, org_id).create("Other", NotebookConfig.read(None)).id
     kept = _new(client, key, other_nb)
     _post(client, key, other_nb, kept)
 
@@ -536,7 +541,7 @@ def test_the_janitor_purges_conversations_and_messages_before_the_notebook_row(c
     for _ in range(50):
         if not deletion.process_one():
             break
-    assert notebooks.remove_deleted(session) == 1
+    assert NotebookRemoval(session).finish() == 1
 
     session.expire_all()
     assert session.get(Notebook, notebook_id) is None
@@ -679,15 +684,15 @@ def test_a_notebook_reply_decides_found_after_the_answer(client, filed, model_se
 
 def test_a_file_label_is_its_path_and_title_each_cut():
     doc = Document(filename="x.pdf", notebook_path="a/b/x.pdf", title="Alpha")
-    assert notebooks.file_label(doc) == "a/b/x.pdf: Alpha"
+    assert FoundFile(doc).label == "a/b/x.pdf: Alpha"
     doc.title = None
-    assert notebooks.file_label(doc) == "a/b/x.pdf: x"
+    assert FoundFile(doc).label == "a/b/x.pdf: x"
 
     doc.notebook_path, doc.title = "d" * 300 + "/x.pdf", "T" * 300
-    label = notebooks.file_label(doc)
+    label = FoundFile(doc).label
     path, title = label.split(": ")
-    assert path == "…" + doc.notebook_path[-notebooks.LABEL_PATH:] and path.endswith("/x.pdf")
-    assert title == "T" * notebooks.LABEL_TITLE
+    assert path == "…" + doc.notebook_path[-FoundFile.LABEL_PATH:] and path.endswith("/x.pdf")
+    assert title == "T" * FoundFile.LABEL_TITLE
 
 
 # --- review fixes ------------------------------------------------------------------------------------------------

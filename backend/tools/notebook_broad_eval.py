@@ -266,20 +266,22 @@ def run(root: Path, split: str, answers: Path, workers: int, only: set[str] | No
 
 def _ask(q: dict, built: dict, docs: dict, responses: dict) -> dict:
     """The question in a conversation of its own, as the message route posts it."""
-    from lexer_studio import chat, notebooks
     from lexer_studio.db import SessionLocal
+    from lexer_studio.notebooks.chat import Chat, Posted
+    from lexer_studio.notebooks.conversations import Conversations
+    from lexer_studio.notebooks.search import Scope, ScopeRequest
     from lexer_studio.retrieval.answer import AnswerFailed
 
     path_of = {doc_id: path for path, doc_id in built["ids"].items()}
     ticked = [built["ids"][docs[f]["path"]] for f in q["files"]] if q.get("ticked") else None
     rec = {"id": q["id"], "question": q["question"], "status": "failed", "answer": None, "quotes": 0, "quotes_verified": 0}
     with SessionLocal() as session:
-        conversation_id = chat.create(session, built["org"], built["notebook"]).id
+        conversation_id = Conversations(session, built["org"], built["notebook"]).create().id
         started = time.perf_counter()
-        conversation, history = chat.begin(session, built["org"], built["notebook"], conversation_id)
-        in_scope = notebooks.scope(session, built["org"], built["notebook"], ticked, [])
+        chat, wanted = Chat(session, built["org"], built["notebook"], conversation_id), ScopeRequest(ticked, [])
+        in_scope = Scope.of(session, built["org"], built["notebook"], wanted)
         try:
-            sent = chat.post(session, conversation, history, in_scope, chat.Posted(q["question"], ticked, None, []),
+            sent = chat.post(in_scope, Posted(q["question"], wanted, None),
                              lambda chunk_set: responses[path_of[chunk_set.document_id]])
         except AnswerFailed as e:
             return rec | {"error": str(e), "seconds": round(time.perf_counter() - started, 2)}
