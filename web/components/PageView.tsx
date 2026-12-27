@@ -43,7 +43,7 @@ interface Props {
   highlights: Box[];
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
-  /** The page's parse details (text source, scores, source page) beside its label; off in the Extract workspace. */
+  /** The page's parse details (text source, scores, source page) beside its label; off in the Extract and Split workspaces. */
   details?: boolean;
 }
 

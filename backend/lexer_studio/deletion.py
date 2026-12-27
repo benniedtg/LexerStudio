@@ -29,6 +29,7 @@ from lexer_studio.db import Conversation, Deletion, Document, Job, Notebook, Par
 from lexer_studio.extract.job import purge_extractions
 from lexer_studio.procs import writer_alive
 from lexer_studio.retrieval.indexing import purge_index
+from lexer_studio.split.splits import Splits
 from lexer_studio.storage import doc_key, storage, trash_key
 
 log = logging.getLogger(__name__)
@@ -44,10 +45,10 @@ ERROR_MESSAGES = {
 # Retention of hosted model providers that received document content, in days (None: not known).
 PROVIDER_RETENTION_DAYS: dict[str, float | None] = {}
 
-# Deleters for content rows beyond parse results (M2a chunk sets, M3 extractions; later splits, review items,
-# per-document schema snapshots): (session, org_id, document_id) -> rows deleted. They run before the parse results
+# Deleters for content rows beyond parse results (M2a chunk sets, M3 extractions, M6 splits; later review
+# items, per-document schema snapshots): (session, org_id, document_id) -> rows deleted. They run before the parse results
 # and jobs go, since their rows may reference them. Shared org-wide schemas are not touched.
-PURGERS: list[Callable[[Session, str, str], int]] = [purge_index, purge_extractions]
+PURGERS: list[Callable[[Session, str, str], int]] = [purge_index, purge_extractions, Splits.purge]
 
 
 class NotFound(Exception):

@@ -124,8 +124,9 @@ export interface Job {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
-  /** While queued or running: what the parse is doing, and the estimated seconds until its final result. */
-  stage?: "queued" | "preparing" | "reading" | "tables" | "ocr" | "vlm" | "finishing" | null;
+  /** While a parse is queued or running, or a split running: what it is doing, and the estimated seconds until its
+   *  final result. The last three are a split's. */
+  stage?: "queued" | "preparing" | "reading" | "tables" | "ocr" | "vlm" | "finishing" | "starting" | "deciding" | "naming" | null;
   eta_s?: number | null;
   preliminary_parse_result_id?: string | null;
 }
@@ -196,7 +197,52 @@ export interface DocumentInfo {
 
 /** A document as GET /v1/documents lists it. */
 export interface ListedDocument extends DocumentInfo {
-  last_process: "parse" | "extract"; // what the document was last run through
+  last_process: "parse" | "extract" | "split"; // what the document was last run through
+}
+
+// --- Split (M6): mirrors backend/lexer_studio/split/views.py.
+
+export interface SplitCategory {
+  name: string;
+  description: string;
+}
+
+/** What a split is asked for, besides its document. */
+export interface SplitSettings {
+  categories: SplitCategory[];
+  allow_uncategorized: boolean;
+}
+
+export interface SplitPage {
+  page: number;
+  original_page?: number; // its number in the uploaded file, only when it is another
+  confidence: "high" | "low"; // from the API's fixed cut, not the slider's
+  score: number | null; // 0-1, two decimals; null when the parse could not read the page
+  weakest: "boundary" | "category" | null; // what was least certain
+}
+
+/** One document found. */
+export interface SplitSegment {
+  category: string; // one of the names sent, or "uncategorized"
+  confidence: "high" | "low";
+  score: number | null;
+  pages: SplitPage[];
+}
+
+export interface SplitSummary extends SplitSettings {
+  split_id: string;
+  document_id: string;
+  parse_result_id: string | null;
+  status: "queued" | "running" | "succeeded" | "partial" | "failed"; // partial: some pages could not be read
+  error: { code: string; message: string } | null;
+  stale: boolean; // the document was parsed again since
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface SplitOut extends SplitSummary {
+  segments: SplitSegment[] | null; // in page order; null until the split is done
+  job: Job;
 }
 
 /** A block a search hit cites, and where to highlight it. Ids and boxes only. */

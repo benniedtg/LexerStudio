@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 
 export type ProcessKind = "parse" | "extract" | "split";
 
-const PROCESSES: { kind: ProcessKind; label: string; shortcut: string; description: string; available: boolean }[] = [
+type Process = { kind: ProcessKind; label: string; shortcut: string; description: string; available: boolean };
+const processes = (canSplit: boolean): Process[] => [
   { kind: "parse", label: "Parse", shortcut: "P", description: "Layout, text, tables and positions", available: true },
   { kind: "extract", label: "Extract", shortcut: "E", description: "Schema fields with evidence", available: true },
-  { kind: "split", label: "Split", shortcut: "S", description: "Separate a packet into documents", available: false },
+  { kind: "split", label: "Split", shortcut: "S", description: "Separate a packet into documents", available: canSplit },
 ];
 
 const OPEN_SHORTCUT = "C";
@@ -17,7 +18,7 @@ function isTyping(target: EventTarget | null) {
 }
 
 /** "Create process" button. Press C to open; in the menu, P / E / S pick a process. */
-export function CreateProcessMenu({ onPick }: { onPick: (kind: ProcessKind) => void }) {
+export function CreateProcessMenu({ canSplit, onPick }: { canSplit: boolean; onPick: (kind: ProcessKind) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -32,7 +33,7 @@ export function CreateProcessMenu({ onPick }: { onPick: (kind: ProcessKind) => v
       }
       if (!open) return;
       if (e.key === "Escape") setOpen(false);
-      const match = PROCESSES.find((p) => p.shortcut === key && p.available);
+      const match = processes(canSplit).find((p) => p.shortcut === key && p.available);
       if (match) {
         e.preventDefault();
         setOpen(false);
@@ -48,7 +49,7 @@ export function CreateProcessMenu({ onPick }: { onPick: (kind: ProcessKind) => v
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onClick);
     };
-  }, [open, onPick]);
+  }, [open, canSplit, onPick]);
 
   return (
     <div ref={root} className="relative">
@@ -68,7 +69,7 @@ export function CreateProcessMenu({ onPick }: { onPick: (kind: ProcessKind) => v
           role="menu"
           className="absolute left-0 z-20 mt-2 w-72 rounded-2xl bg-panel p-1.5 floating md:left-auto md:right-0"
         >
-          {PROCESSES.map((p) => (
+          {processes(canSplit).map((p) => (
             <button
               key={p.kind}
               type="button"

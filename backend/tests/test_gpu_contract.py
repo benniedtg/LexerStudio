@@ -20,6 +20,19 @@ def test_the_modal_apps_load_under_the_names_their_clients_use():
     assert hasattr(models_app, contract.MODELS_CLASS)
 
 
+def test_the_split_app_loads_and_serves_the_model_and_the_pictures_split_asks_for():
+    from lexer_studio.config import Settings
+    from lexer_studio.gpu import split_app
+    from lexer_studio.split.notes import PageNotes
+    from lexer_studio.split.questions import Question
+
+    assert split_app.MODEL == tuple(Settings.model_fields[f"split_{part}"].default for part in ("model", "revision"))
+    assert Question.PICTURES < PageNotes.MOST == 20
+    source = (GPU / "split_app.py").read_text()
+    assert '{"image": 20, "video": 0}' in source
+    assert '"--reasoning-parser", "qwen3"' in source  # without it the server refuses the limit on the reasoning
+
+
 def test_the_parse_app_starts_the_parse_server_that_exists():
     source = (GPU / "parse_app.py").read_text()
     assert '"-m", "lexer_studio.gpu.parse_service"' in source

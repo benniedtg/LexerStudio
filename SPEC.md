@@ -1,6 +1,7 @@
 # Lexer Studio v1 — Product & Technical Spec
 
-Status: rev 4.2 · 2026-12-16 · Notebooks approved, not yet built (`docs/notebook-plan.md`).
+Status: rev 4.3 · 2026-12-27 · Split built, not live yet (`docs/m6-plan.md`).
+Rev 4.2 · 2026-12-16 · Notebooks approved and built (`docs/notebook-plan.md`).
 Rev 4.1 · 2026-12-04 · M3 approved; data schema refined at the user's request. The golden set and scorer
 are built (plan Phase 2); schema compilation is next.
 VLM enhance approved 2026-12-02 and in implementation. M2a approved 2026-11-03 and built. M2c
@@ -122,6 +123,18 @@ Rev 4.2 (approved 2026-12-16): notebooks, a folder of documents you chat with.
 
 Sections updated: §1, §5 (Notebooks), §7, §8 and §11. Plan: `docs/notebook-plan.md`.
 
+Rev 4.3 (approved 2026-12-23): Split, the documents inside one PDF.
+- **Milestone numbers:** notebooks become M5, Split M6 and targeted review M7. Older revision
+  notes, documents and code comments keep the numbers of their time (Split as M5, review as M6).
+- **Contract:** `POST /v1/split` takes a document and the user's categories, each a name and a description, and returns
+  a job. The result is one segment per document found: its category, its pages, and a confidence for the segment and
+  for each page. Pages that fit no category come back as `uncategorized`.
+- **Results only:** Studio downloads the result as JSON or CSV. Exporting segments as PDFs or a ZIP is no longer in v1.
+- **Accuracy first:** the engine must pass a bar on the user's own bundles before the API and Studio page are built.
+  Changed on 2026-12-27: both are built, and the bar decides when Split goes live (`docs/m6-plan.md`, §5).
+
+Sections updated: §1, §2, §3, §5 (M6), §7, §8 and §11. Plan: `docs/m6-plan.md`.
+
 **Delivery:** milestone by milestone. Each milestone ends with a demo and a
 checklist report against its Definition of Done; the next milestone starts only
 after approval.
@@ -143,14 +156,14 @@ bounding box in the source document, so a person can check it in one click.
 | M2b | Handwriting and VLM reading | Handwritten lines read whole by an open VLM, scored and flagged for review |
 | M3 | Extract scalar fields with evidence | JSON Schema in → values + evidence (block or table cell, quote, bbox) out, each checked against the document |
 | M4 | Extract tables and repeated records | Arrays of objects (line items, transactions), multi-page tables |
-| N | Notebooks (rev 4.2) | A folder of files kept parsed and indexed, searched and chatted with as one; answers cite file, page and blocks |
-| M5 | Split packets, export page groups | Page ranges per document type; per-group PDF / ZIP export |
-| M6 | Targeted review from measured failures | Eval harness drives VLM re-checks and a human review queue |
+| M5 | Notebooks (rev 4.2) | A folder of files kept parsed and indexed, searched and chatted with as one; answers cite file, page and blocks |
+| M6 | Split a PDF into its documents (rev 4.3) | The documents inside one PDF: category, pages and a checked confidence for each |
+| M7 | Targeted review from measured failures | Eval harness drives VLM re-checks and a human review queue |
 
 **Not in v1:** Edit (form filling, PDF/DOCX modification), workflow builder,
 webhooks, Office formats with layout geometry (DOCX/PPTX/XLSX), search or answers across an
-organization's documents outside a notebook, billing/metering, SSO,
-on-prem deployment.
+organization's documents outside a notebook, PDF or ZIP export of split segments,
+billing/metering, SSO, on-prem deployment.
 
 ## 2. Users and flows
 
@@ -159,8 +172,8 @@ on-prem deployment.
   → (M2a) search the document and jump to the cited blocks → (M2c) ask a
   question and check the answer's quotes on the page → (rev 3.9) inspect figure summaries and re-reads → (M2b) check flagged
   handwriting against its crop → (M3+) define a schema, review values
-  with highlighted evidence → (M5) export split groups → (M6) work the review
-  queue.
+  with highlighted evidence → (M6) split a PDF by
+  category and check the low-confidence pages → (M7) work the review queue.
 
 ## 3. Architecture
 
@@ -202,6 +215,9 @@ flowchart TB
   text or image reaches its logs, and it stores no document text on disk. Before
   rev 3.8 it ran on a RunPod pod, reached through an SSH tunnel with vLLM's
   `--api-key` as the key (`docs/model-server.md`, history).
+  Split's larger VLM (M6) has a container, a GPU and a URL of its own (`LEXER_STUDIO_SPLIT_URL`), with the same key and the
+  same rules about logs. The supervisor below does not look after it: a split job wakes it with a health check and waits
+  for it, up to 15 minutes, in the same attempt. Where no URL is set, a split is refused and Studio doesn't offer it.
 - **The model server runs on demand** (managed mode, `docs/model-server.md`).
   One supervisor per database (`lexer-studio models-supervisor`) starts it when
   something needs the models:
@@ -217,8 +233,8 @@ flowchart TB
   starts a container when none runs (answered `503` until it's ready), and a
   container stopped by itself 67–73 s after the last request (measured
   2026-11-25). So a supervisor that dies leaves nothing running, with no
-  watchdog. While the server starts, index jobs, extract jobs (M3) and M2b handwriting jobs wait queued without
-  spending attempts.
+  watchdog. While the server starts, index jobs, extract jobs (M3) and
+  M2b handwriting jobs wait queued without spending attempts.
   Search and ask answer `503 model_server_starting` with an estimate. Rev 3.9 enhancement jobs start the base
   parse while the server warms and wait at the `vlm` pass (§5).
   Without managed mode the server is run by hand.
@@ -228,9 +244,10 @@ flowchart TB
   Renewal and completion are fenced on the attempt number and an unexpired lease. One less
   service than Redis, and enqueue is transactional with the document insert.
   Move to a dedicated broker only if throughput measurements require it.
-- **Model-bound jobs get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one at a
-  time, so an index or extract job would wait behind a long parse. `lexer-studio worker --kinds index,extract` claims
-  only those kinds and loads no parse models; compose runs one beside the main worker, which still takes every kind.
+- **Jobs that call a model get their own worker** (M3). A worker claims the oldest runnable job of any kind and runs one
+  at a time, so an index or extract job would wait behind a long parse. `lexer-studio worker --kinds index,extract,split`
+  (`split` from M6) claims only those kinds and loads no parse models; compose runs one beside the main worker, which
+  still takes every kind.
 - **Results live in object storage** (`result.json`); Postgres holds status,
   counts, timings, errors, and anything we query on.
 - **Parse results are immutable.** Each attempt writes `result.json`,
@@ -343,7 +360,7 @@ returns to the document list. Receipts and the activity list are operator-facing
 | 8. VLM enhance (rev 3.9) | After the base parse and before final publication, describe eligible figures and re-read weak text and tables as configured (§5). The base result is readable while the pass waits | Qwen3.5-4B on `lexer-studio-models` |
 
 Per-page scores (native text, layout, OCR) and each block's `parse_confidence` are
-kept in the result; M6 uses them to decide what to re-check.
+kept in the result; M7 uses them to decide what to re-check.
 
 ### ParseResult (stable public contract)
 
@@ -488,7 +505,7 @@ carries `{code, message}`, shown as-is in Studio and the API.
 - **table-heavy:** merged multi-level headers, borderless table, row headers, a table continuing across pages
 - **broken text layer:** native text with garbage glyphs, which must trigger the OCR quality gate
 
-## 5. M2–M6 design (each detailed before its milestone)
+## 5. M2–M7 design (each detailed before its milestone)
 
 ### M2a — Chunk and search one document
 
@@ -1189,7 +1206,7 @@ Run waits for valid schema input; result schema issues remain visible in both re
 | Studio | Define a schema, run it, inspect Results or JSON and click a field to see its evidence; confidence filtering preserves values/exports and keeps review-needed/unscored fields accessible |
 | Cost measured | Seconds, calls and tokens per document by page count; the §9 target is fixed |
 
-### Notebooks (rev 4.2)
+### M5 — Notebooks (rev 4.2)
 
 A notebook is a folder of files in Lexer Studio that is searched and chatted with as one. Its decisions (D1–D11) and
 phases (N0–N6) are in `docs/notebook-plan.md`; this section is the contract.
@@ -1317,7 +1334,70 @@ view with Sources (files by folder, status, tags, ticks, Replace, Remove), a fil
 open the document viewer, and Settings. A notebook's ⋯ menu, in the list and in its header, has Add files, Rename and
 Delete permanently (with a key that may delete).
 
-### M4–M6 (outlines, each detailed before its milestone)
+### M6 — Split (rev 4.3)
+
+A PDF often holds several documents. Split finds where each starts and ends and which of the user's categories it
+belongs to. Its decisions (D1–D13) and phases (0–6) are in `docs/m6-plan.md`; this section is the contract.
+
+**Input.** One document and 1–20 categories. Each has a name (1–60 characters, unique ignoring case, not
+`uncategorized`) and a description (1–500 characters), 8,000 characters in total. `allow_uncategorized` is true by
+default.
+
+**Follows the parse.** A split reads one final parse result and never parses again. One asked for during the first parse
+waits for it. An identical request (same parse result, categories, setting, model and splitter version) returns the
+stored split; a failed one is run again. A newer parse marks it `stale`.
+
+**Segments.** One per document found, so three invoices in a row are three segments. Every page is in exactly one, and a
+segment's pages are consecutive. Documents whose pages are shuffled together are out of scope.
+
+**Method.** All calls go to a larger VLM on a server of Split's own (Qwen3.5-27B, Modal app `lexer-studio-split`).
+1. A short text per page, at most 800 tokens: running header and footer, the top of the page, its last lines.
+2. Two looks at the pages, which show the model their pictures, made from the page images the parse stored, next to
+   their text. It writes a note on every page from windows of 16 pages. And it answers three short questions about
+   whether a page starts a document, unless the page's printed number carries on from a page before it.
+3. The model reasons over both looks at the whole file and lists the first page of every document. When it gives no
+   list, the three questions decide.
+4. One call per segment picks its category, or none.
+
+The measurements are in `docs/m6-eval.md`.
+
+**Confidence.** The category answer has a token probability. A break is scored by how far the two looks agree with it.
+- A page's `score` is the lower of its segment's category answer and the decision that joined it to, or cut it from, the
+  page before. A segment's last page also counts the decision that ended the segment.
+- A segment's `score` is its lowest page's, and it is `low` when any of its pages is.
+- `confidence` is `high` or `low`, from a fixed cut set by measurement. A page the parse could not read is `low` with a
+  null `score`, and the split is `partial`.
+- Studio's minimum-confidence slider marks pages High or Low and changes nothing in the result.
+
+**Unmatched pages.** They form `uncategorized` segments. With `allow_uncategorized: false`, every page gets one of the
+user's categories. A segment the model would have left unmatched gets the most likely category of the same answer, and
+is scored with the probability that category had in it (at most 0.5).
+
+**Studio.** A Split page: one PDF, the categories, then the result. The document is on the left. On the right is one
+container per category with its pages in a row, each marked High or Low, and a small slider above. Documents of the same
+category are divided and numbered. A category with no pages stays visible.
+
+**Downloads.** Studio saves the result as JSON or CSV, made in the browser from the response, with nothing said twice.
+- **JSON:** `{split_id, filename, segments: [{category, pages: [{page, confidence, score}]}], not_found}`.
+- **CSV:** one row per page, `page,category,document,confidence,score`. `document` counts the documents of a category.
+- Both use the fixed cut, not the slider. `original_page` appears only when a page's number differs in the uploaded PDF.
+
+**Definition of Done**
+
+| Check | Passes when |
+|---|---|
+| Accuracy | On the half of the user's bundles kept for checking: at least 85% of segments right, and at least 95% right among those scoring 0.90 or more. Right means the category and exactly the same pages |
+| Labels | Made from page images, never from Lexer Studio's own parser or model, and checked by the user |
+| API | Automated: every page in exactly one segment; a segment's score is its lowest page's; an identical request is reused; a split waits for the first parse; deleting the document removes its splits |
+| Studio | Checked in a browser on a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running; both downloads hold every page once and agree with the screen |
+
+Qwen3.5-4B did not reach the accuracy bar, with prompt changes or with fine-tuning (`docs/m6-finetune-plan.md`). The
+untrained 27B with page pictures passes it on the bundles it was chosen on, but not on 10 new ones: 40 of 74 documents
+right on 2026-12-26 (`docs/m6-eval.md`). Reasoning over the whole file, in the engine since 2026-12-27, gets 68 of those
+and as many as before on the older bundles, but only 33 of 49 on ten fresh ones. Two faults behind that are fixed. The
+API and Studio are built on this engine; Split goes live only after a check on fresh bundles and the user's yes.
+
+### M4 and M7 (outlines, each detailed before its milestone)
 
 **M4 — Tables and repeated records.** Array-of-object schemas. Header→field
 mapping by the LLM, then deterministic row/cell reading from parsed table cells
@@ -1325,12 +1405,7 @@ mapping by the LLM, then deterministic row/cell reading from parsed table cells
 column structure / repeated headers). Records in prose or lists fall back to
 LLM extraction with block evidence.
 
-**M5 — Split.** Input: categories (name + description). Per-page signals
-(first-page cues, "page X of Y", title blocks, layout shifts) plus an LLM pass
-over compact page summaries in a sliding window → boundaries with reasons and
-confidence. Export: one PDF per group (pypdfium2 page import) and a ZIP.
-
-**M6 — Targeted review.** Eval harness first: golden sets per doc type with
+**M7 — Targeted review.** Eval harness first: golden sets per doc type with
 metrics (block-type F1, table TEDS, field normalized-match accuracy, split
 boundary F1), run on every pipeline change. Failure triggers come from what the
 evals show: low page confidence, structurally odd tables (ragged rows, empty
@@ -1364,7 +1439,8 @@ only when evals show it improves the metric. Cost and latency are recorded per r
 | Figure classifier (rev 3.9) | DocumentFigureClassifier-v2.5 through Docling, pinned revision, loaded from local artifacts or baked into the GPU parse image | MIT | Labels figures so enhancement skips logos, signatures and similar classes |
 | Quote check (M2c), reading agreement (rev 3.9, M2b) | rapidfuzz (`partial_ratio`, normalized edit distance) | MIT | Checks quotes against passages and compares VLM readings with base readings |
 | Extraction LLM (M3+) | Qwen3.5-4B on the model server (the M2b model), JSON-schema-constrained output | Apache-2.0 | One model across milestones; a larger open model (Qwen3.5-9B in FP8) only where evals show the 4B falls short |
-| VLM fallback (M6) | Qwen3.5-4B on region crops first; other open-weight candidates TableFormerV2, Granite Vision 4.1 4B (license to confirm) | Apache-2.0 | Chosen by eval results |
+| Split VLM (M6) | Qwen3.5-27B in FP8, thinking on only for the decision about the whole file, pinned revision, alone on an H100, on demand | Apache-2.0 | Says where documents start and what kind they are, from page pictures and text; the 4B missed the accuracy bar |
+| VLM fallback (M7) | Qwen3.5-4B on region crops first; other open-weight candidates TableFormerV2, Granite Vision 4.1 4B (license to confirm) | Apache-2.0 | Chosen by eval results |
 | Deployment | Single VPS with Docker Compose (web, api, worker, janitor, Postgres; Caddy for TLS once there is a domain and Studio login) — Contabo Cloud VPS 6 (§11.4); plus the model server (M2a+) on Modal from rev 3.8: one container on demand with an A10 (24 GB) or an L40S, about $1.55/h with an A10 and its CPU and memory, billed per second (before: a RunPod Secure Cloud RTX A5000, $0.27/h) | — | CPU-only x86_64 workers: CPU-only torch wheels, ONNX layout model to be benchmarked |
 | Studio | Next.js (App Router), React, TypeScript, Tailwind CSS | MIT | Page PNG + absolutely-positioned overlays (no PDF.js in v1) |
 | Formula display (Studio) | KaTeX 0.19 | MIT | Typesets `$$LaTeX$$` blocks and inline `\(LaTeX\)`; `trust` off, errors shown as written |
@@ -1398,9 +1474,9 @@ and scoped to the key's organization.
 | GET | `/parse_results/{id}/blocks/{block_id}/image` | rev 3.9 | org-scoped figure crop (WebP) with `Cache-Control: no-store`. `404` when the block has none |
 | DELETE | `/documents/{id}` | M1+ | permanent deletion (scope `documents:delete`); `202` receipt while in progress (repeats return the same one and retry a failed cleanup), `204` once completely deleted, `404` for unknown or other-org ids |
 | GET | `/deletions` · `/deletions/{id}` | M1+ | deletion activity and receipts: ids, status, stage, timestamps, counts; never content |
-| GET | `/me` | M1+ | the calling key's org and scopes |
+| GET | `/me` | M1+ | the calling key's org and scopes, and `split`: whether this deployment has a server for Split (M6) |
 | GET | `/documents/{id}/file` | M1 | original upload |
-| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. The same fields appear in a document's `job` |
+| GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. A running split (M6) has the stages `starting` (its server), `reading`, `deciding` and `naming`. The same fields appear in a document's `job` |
 | POST | `/documents/{id}/search` | M2a | `{query, limit?}` → `{parse_result_id, chunk_set_id, hits}`: each hit's kind, content, score, pages and cited blocks (id, type, page, bbox; a table row's cells); `409 retrieval_disabled`; `409 not_indexed` with the pending `job_id` or null; `503 model_server_unavailable`; managed mode: `503 model_server_starting` with `eta_s` |
 | POST | `/documents/{id}/ask` | M2c | `{question}` (1–1,000 characters) → `{parse_result_id, chunk_set_id, status, answer, confidence, citations, passages, context, model}`: `status` is `verified`, `unverified` or `not_found`; each citation's passage, quote, `match` and cited blocks; synchronous, stores nothing; the same `409` and `503` errors as search (`503 model_server_unavailable` also without a VLM); `502 answer_failed` when the reply is cut off or invalid |
 | GET | `/model-server` | M2a | `{state, phase, eta_s, error}`: `unmanaged` (run by hand), `down`, `starting` (with its `phase`), `ready`, `stopping` or `failed`; no document content |
@@ -1410,9 +1486,10 @@ and scoped to the key's organization.
 | POST | `/extract` | M3 | `{document_id \| parse_result_id, schema, instructions?, force?}` → `202 {extraction, job}`; shared schema validation before enqueue; an identical request returns the existing extraction unless `force` (§5 M3). `400 invalid_schema` lists each offending path; `400 unsupported_schema` for arrays (M4); `409 not_final` for a pinned preliminary result; `422 invalid_request` for instructions over 2,000 characters. A document still parsing is accepted, and its job waits for the final result |
 | GET | `/extractions/{id}` | M3 | status, `error`, `stale`, `result` (verified values only), `schema_valid`, `schema_issues` and `fields` (each leaf's value, status, confidence and evidence); `?expand=context` adds each field's `context_blocks` |
 | GET | `/documents/{id}/extractions` | M3 | the document's extractions, newest first, cursor pagination: ids, status, hashes and counts, never values |
-| POST | `/split` | M5 | `{document_id, categories[]}` → job |
-| GET | `/splits/{id}` · `/splits/{id}/groups/{gid}.pdf` · `/splits/{id}/export.zip` | M5 | — |
-| GET/POST | `/review/items` · `/review/items/{id}/resolve` | M6 | review queue |
+| POST | `/split` | M6 | `{document_id, categories: [{name, description}], allow_uncategorized?}` → `202 {split, job, reused}`; an identical request returns the stored split with `200` and `reused: true` (§5 M6). `400 invalid_categories` lists each problem by position; `409 already_running` when the document is queued in a batch process; `422 invalid_request`; `503 model_server_unavailable`. A document still parsing is accepted |
+| GET | `/splits/{id}` | M6 | `status` (`queued · running · succeeded · partial · failed`), `error`, `stale`, the request echoed, `job`, and `segments`: each one's `category`, `confidence`, `score` and `pages`. A page is `{page, confidence, score, weakest}`, numbered from 1 as in the parse result, plus `original_page` when its number differs in the uploaded PDF. Every field: `docs/m6-plan.md` §2 |
+| GET | `/documents/{id}/splits` | M6 | the document's splits, newest first, cursor pagination, without segments |
+| GET/POST | `/review/items` · `/review/items/{id}/resolve` | M7 | review queue |
 | POST | `/notebooks` | rev 4.2 | `{name, config}` → notebook. `config` is `{parsing, enhance, retrieval: {chunking, table_summaries}}`; `400` for an invalid one, `vision` refused when unavailable |
 | GET | `/notebooks` · `/notebooks/{id}` | rev 4.2 | list (cursor pagination) and one: name, config, `config_version`, file counts per status |
 | PATCH | `/notebooks/{id}` | rev 4.2 | `{name?, config?}`; a config change re-processes every file; `409 config_change_running` |
@@ -1463,7 +1540,12 @@ which correction scopes turn on by default. `{"summarize_figures": false, "corre
   hashes (parse result, normalized schema, schema compiler version, instructions, model@revision,
   extractor version) and is indexed for reuse
 - M3: `jobs.kind` adds `extract`
-- M5+: `splits`; M6: `review_items` (each references a job)
+- M6: `splits(id, org_id, document_id, parse_result_id, job_id, status, identity, categories jsonb, allow_uncategorized,
+  segments jsonb, model, splitter_version, usage jsonb, error jsonb, created_at, finished_at)`. Segments hold page
+  numbers and the user's category names, no document text. `identity` hashes (parse result, categories,
+  `allow_uncategorized`, model@revision, splitter version) and is indexed for reuse
+- M6: `jobs.kind` adds `split`
+- M7: `review_items` (each references a job)
 - Rev 4.2: `notebooks(id, org_id, name, config jsonb, config_version, lifecycle, deletion_requested_at, created_at, updated_at)`
 - Rev 4.2: `documents.notebook_id` → `notebooks`, `notebook_path`, `notebook_config_version`, `replaces_id` → `documents` (a pending replacement), `title`, `tags jsonb` (default `{}`). Partial unique indexes on `(notebook_id, notebook_path)`: one current file (`replaces_id` null) and one pending replacement per path, among active documents
 - Rev 4.2: `documents.retrieval` adds `file_context` (false by default); `chunk_sets.file_context` (the prefix, or null) joins the identity: `uq_chunk_sets_identity_fc` adds `md5(file_context)` and replaces `uq_chunk_sets_identity`
@@ -1503,7 +1585,7 @@ it later means migrating every table and query.
   timings; metrics for pages/min, p50/p95 per page, failure rate, and model
   tokens and GPU seconds per job.
 - **Quality:** every milestone adds golden fixtures and metrics to the eval
-  harness. M6 depends on this history of measured failures.
+  harness. M7 depends on this history of measured failures.
 
 ## 10. Repository layout
 
@@ -1519,6 +1601,8 @@ lexer-studio/
                       class or small family of classes to a file
   backend/lexer_studio/gpu/   the GPU provider and the connections to it: the Modal apps for parsing and for the
                       models, the worker's parse client, the model client, the supervisor and its state
+  backend/lexer_studio/split/   M6: the request and its rules, the job, the engine (page texts, notes, questions,
+                      reasoning, scores) and the response
   web/                Next.js Studio
   scripts/dev_db.sh   local Postgres cluster for development (no Docker needed)
 ```
@@ -1584,6 +1668,15 @@ Resolved in rev 3.8 (2026-11-25): the model server moves to Modal (§3), so one 
   a start without snapshots (`docs/model-server.md` §4).
 - **RunPod:** removed on 2026-11-25, when RunPod could no longer create the VPS's pod (network volume not found).
 
+Resolved in rev 4.3 (2026-12-23): Split approved (§5), as D1–D13 of `docs/m6-plan.md`.
+- **Segments:** one per document found; every page in exactly one.
+- **Confidence:** a score per page and per segment, the lower of its decisions; the slider only marks pages.
+- **Unmatched pages:** `uncategorized`, or forced into a category by setting.
+- **Scope:** one file per split, results only, downloaded as JSON or CSV from Studio. Extracting from a segment is
+  designed in the plan and comes later.
+- **Bar:** 85% of segments right, and 95% of those scoring 0.90 or more, on the user's bundles. Fine-tuning is the
+  fallback.
+
 Resolved in rev 4.2 (2026-12-16): notebooks approved (§5), as D1–D11 of `docs/notebook-plan.md`.
 - **Folder:** in Lexer Studio (uploads of files or a folder); cloud connectors later.
 - **Retention:** notebook files don't expire.
@@ -1619,7 +1712,7 @@ Resolved in rev 4.0 (2026-12-03): M3 approved in detail (§5), as D1–D12 of `d
    login (Clerk / WorkOS / Auth0) before the first external user.
 3. **Table model**: your spec sentence ends at "…trained on table structure
    decomposition by". TableFormer (IBM) is assumed. Microsoft's Table
-   Transformer (TATR, MIT) is the other main option; it can be compared in M6.
+   Transformer (TATR, MIT) is the other main option; it can be compared in M7.
 4. **Deployment target and intended worker** (decided 2026-11-11): Contabo
    **Cloud VPS 6**: 6 shared vCPU (AMD EPYC), 12 GB RAM, 100 GB NVMe, about
    €7.50/month. It was chosen on price over OVHcloud VPS-3 (6 vCores, 12 GB,

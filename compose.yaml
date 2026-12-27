@@ -20,6 +20,8 @@ x-backend-env: &backend-env
   LEXER_STUDIO_MODELS_MANAGED: "true"
   # Vision parsing (docs/deploy.md): the OvisOCR3 app's URL. Empty: a vision request is refused (vision_unavailable).
   LEXER_STUDIO_VLM_PARSER_URL: ${LEXER_STUDIO_VLM_PARSER_URL:-}
+  # Split (docs/deploy.md): the URL of its own model server. Empty: Studio doesn't offer it and the API refuses it.
+  LEXER_STUDIO_SPLIT_URL: ${LEXER_STUDIO_SPLIT_URL:-}
 
 x-backend: &backend
   build: ./backend
@@ -67,12 +69,12 @@ services:
       MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
       MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
 
-  # Model-bound jobs (indexing, extraction) get their own worker (SPEC §3): it loads no parse models, so a long
-  # parse never holds them up. It parses nothing, so it has no parse service or Modal token.
+  # Jobs that call a model (indexing, extraction, split) get their own worker (SPEC §3): it loads no parse models, so a
+  # long parse never holds them up. It parses nothing, so it has no parse service or Modal token.
   worker-models:
     <<: *backend
-    command: ["lexer-studio", "worker", "--kinds", "index,extract"]
-    stop_grace_period: 10m # an extraction is minutes at most
+    command: ["lexer-studio", "worker", "--kinds", "index,extract,split"]
+    stop_grace_period: 30m # minutes for most jobs; a long split that finds its server asleep takes the longest
 
   janitor:
     <<: *backend

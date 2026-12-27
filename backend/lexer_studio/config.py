@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     vlm_timeout_s: float = 30.0
     vlm_wait_s: float = 900.0
     vlm_per_page_budget_s: float = 5.0  # provisional until the public benchmark is complete
+    # Split's own, larger VLM (M6), on a server of its own (lexer_studio/gpu/split_app.py); the key is model_api_key.
+    split_url: str = ""
+    split_model: str = "Qwen/Qwen3.5-27B-FP8"
+    split_revision: str = "97f5941bf617e31c5e237364a8602ce3f03a551a"  # the commit split_app.py pins
+    split_wait_s: float = 900.0  # how long a split job waits for that server to start
 
     # Managed model server (docs/model-server.md): with models_managed set, `lexer-studio models-supervisor` keeps the
     # model server's container on Modal while retrieval needs it and releases it after pod_idle_s without demand; the

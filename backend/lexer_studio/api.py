@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Literal
@@ -19,8 +20,8 @@ from lexer_studio import deletion, eta, processes
 from lexer_studio.auth import SCOPE_DELETE, Caller, require_caller, require_org, require_scope
 from lexer_studio.config import settings
 from lexer_studio.db import (
-    ChunkSet, Deletion, Document, Extraction, Job, Notebook, ParseResult, Process, ProcessItem, SessionLocal, get_session,
-    init_db, new_id,
+    ChunkSet, Deletion, Document, Extraction, Job, Notebook, ParseResult, Process, ProcessItem, SessionLocal, Split,
+    get_session, init_db, new_id,
 )
 from lexer_studio.errors import ErrorCode
 from lexer_studio.extract.job import enqueue_extraction, extraction_identity, extraction_settings
@@ -56,6 +57,10 @@ from lexer_studio.schema import (
     ExtractionSummary, ExtractOut, JobOut, ModelServerOut, ParseConfig, ParseIn, ParseResponse, RetrievalConfig, SchemaFieldOut,
     SchemaIssueOut, SchemaSizeOut, SearchIn, SearchOut, UploadOut, ValidateSchemaOut,
 )
+from lexer_studio.split.errors import SplitError
+from lexer_studio.split.request import SplitRequest
+from lexer_studio.split.splits import Splits
+from lexer_studio.split.views import SplitList, SplitSummary, SplitView, StartedSplit
 from lexer_studio.storage import doc_key, storage
 
 log = logging.getLogger(__name__)
@@ -99,6 +104,11 @@ async def _process_error(_: Request, exc: processes.ProcessError) -> JSONRespons
 @app.exception_handler(NotebookError)
 async def _notebook_error(_: Request, exc: NotebookError) -> JSONResponse:
     return await _api_error(_, ApiError(exc.status, exc.code, exc.message))
+
+
+@app.exception_handler(SplitError)
+async def _split_error(_: Request, exc: SplitError) -> JSONResponse:
+    return await _api_error(_, ApiError(exc.status, exc.code, exc.message, **exc.extra))
 
 
 @app.exception_handler(HTTPException)
@@ -337,24 +347,31 @@ def warm_model_server(org_id: str = Depends(require_org), session: Session = Dep
 
 # Here and not in schema.py, which is part of the parse version (parse/version.py): a change here is no new parse.
 class ListedDocument(DocumentOut):
-    last_process: Literal["parse", "extract"]  # what the document was last run through
+    last_process: Literal["parse", "extract", "split"]  # what the document was last run through
 
 
 class ListedDocuments(DocumentList):
     documents: list[ListedDocument]
 
 
-def _last_extracted(session: Session, doc_ids: list[str], parses: dict[str, Job]) -> set[str]:
-    """The documents last run through an extract: one queued after their latest parse, or an extract batch that is
-    waiting for them or started that parse."""
-    extracts = _latest_jobs(session, doc_ids, "extract")
-    found = {d for d, job in extracts.items() if d not in parses or job.created_at > parses[d].created_at}
-    found.update(session.scalars(
-        select(ProcessItem.document_id).join(Process, Process.id == ProcessItem.process_id)
+def _last_processes(session: Session, doc_ids: list[str], parses: dict[str, Job]) -> dict[str, str]:
+    """What each document was last run through: the kind of its newest job, or extract when an extract batch is waiting
+    for it or started its latest parse."""
+    newest = dict(parses)
+    for kind in ("extract", "split"):
+        for doc_id, job in _latest_jobs(session, doc_ids, kind).items():
+            if doc_id not in newest or job.created_at > newest[doc_id].created_at:
+                newest[doc_id] = job
+    found = {doc_id: job.kind for doc_id, job in newest.items()}
+    batches = session.execute(
+        select(ProcessItem.document_id, ProcessItem.status).join(Process, Process.id == ProcessItem.process_id)
         .where(Process.kind == "extract", ProcessItem.document_id.in_(doc_ids), or_(
             ProcessItem.status.in_(processes.PENDING), ProcessItem.parse_job_id.in_([job.id for job in parses.values()]),
         ))
-    ))
+    )
+    for doc_id, status in batches:
+        if status in processes.PENDING or found.get(doc_id) != "split":  # a split ran after a batch that is done
+            found[doc_id] = "extract"
     return found
 
 
@@ -375,10 +392,10 @@ def list_documents(
     jobs = _latest_jobs(session, [d.id for d in page])
     estimates = eta.estimates(session, jobs.values())
     previews = _preliminaries(session, [job.id for job in jobs.values()])
-    extracted = _last_extracted(session, [d.id for d in page], jobs)
+    last = _last_processes(session, [d.id for d in page], jobs)
     documents = [
         ListedDocument(**dict(_doc_out(d, jobs.get(d.id), estimates, previews)),
-                       last_process="extract" if d.id in extracted else "parse")
+                       last_process=last.get(d.id, "parse"))
         for d in page
     ]
     return ListedDocuments(documents=documents, next_cursor=page[-1].id if more else None)
@@ -646,8 +663,9 @@ def get_deletion(deletion_id: str, org_id: str = Depends(require_org), session: 
 
 @app.get("/v1/me")
 def me(caller: Caller = Depends(require_caller)):
-    """The calling key's organization and extra permissions (Studio shows Delete only when allowed)."""
-    return {"org_id": caller.org_id, "scopes": sorted(caller.scopes)}
+    """The calling key's organization and extra permissions (Studio shows Delete only when allowed), and whether this
+    deployment has a server for Split (Studio offers it only then)."""
+    return {"org_id": caller.org_id, "scopes": sorted(caller.scopes), "split": bool(settings.split_url)}
 
 
 def _get_job(session: Session, org_id: str, job_id: str) -> Job:
@@ -773,8 +791,8 @@ def _newest_final(session: Session, doc_id: str) -> ParseResult | None:
     )
 
 
-def _stale_flags(session: Session, doc_id: str, rows: list[Extraction]) -> dict[str, bool]:
-    """D9: an extraction is stale when its document has a final parse result created after the one it read."""
+def _stale_flags(session: Session, doc_id: str, rows: Sequence[Extraction | Split]) -> dict[str, bool]:
+    """D9: an extraction (and a split) is stale when its document has a final parse result created after the one it read."""
     ids = {r.parse_result_id for r in rows if r.parse_result_id}
     if not ids:
         return {}
@@ -964,6 +982,61 @@ def list_extractions(
     return ExtractionList(
         extractions=[_summary(r, stale.get(r.id, False)) for r in page], next_cursor=page[-1].id if more else None
     )
+
+
+# --- split (M6) -------------------------------------------------------------------------------------------------
+
+
+@app.post("/v1/split", status_code=202, response_model=StartedSplit)
+async def start_split(
+    request: Request, response: Response, org_id: str = Depends(require_org), session: Session = Depends(get_session)
+) -> StartedSplit:
+    """Queue a split of the document into the documents inside it, or return the identical one already queued, running
+    or done (200, `reused`). `categories` holds 1 to 20 objects with a `name` and a `description`; pages that match
+    none are `uncategorized`, unless `allow_uncategorized` is false. A document with no final parse result yet is
+    accepted: the job waits for one."""
+    body = await request.body()
+    status, out = await run_in_threadpool(_start_split, session, org_id, body)
+    response.status_code = status
+    return out
+
+
+def _start_split(session: Session, org_id: str, body: bytes) -> tuple[int, StartedSplit]:
+    request = SplitRequest.read(body)
+    _get_doc(session, org_id, request.document_id)
+    if not settings.split_url:
+        raise ApiError(
+            503, ErrorCode.MODEL_SERVER_UNAVAILABLE, "Split is unavailable: its model server is not configured."
+        )
+    splits = Splits(session, org_id)
+    doc = _get_doc(session, org_id, request.document_id, lock=True)
+    row, reused = splits.start(doc, _newest_final(session, doc.id), request)
+    stale = _stale_flags(session, row.document_id, [row]).get(row.id, False)
+    job = splits.job(row)
+    log.info("split %s: document %s, job %s, %d categories, %s", row.id, row.document_id, job.id,
+             len(request.categories), "reused" if reused else "queued")
+    return (200 if reused else 202), StartedSplit(split=SplitSummary.of(row, stale), job=_job_out(job), reused=reused)
+
+
+@app.get("/v1/splits/{split_id}", response_model=SplitView, response_model_exclude_unset=True)
+def get_split(split_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)) -> SplitView:
+    """The split's status and, once it is done, its segments: one per document found, every page in exactly one."""
+    splits = Splits(session, org_id)
+    row = splits.get(split_id)
+    job = splits.job(row)
+    stale = _stale_flags(session, row.document_id, [row]).get(row.id, False)
+    return SplitView.of(row, stale, job=_job_out(job, eta.estimates(session, [job])))
+
+
+@app.get("/v1/documents/{doc_id}/splits", response_model=SplitList)
+def list_splits(
+    doc_id: str, limit: int = Query(50, ge=1, le=200), cursor: str | None = None,
+    org_id: str = Depends(require_org), session: Session = Depends(get_session),
+) -> SplitList:
+    """The document's splits, newest first, without their segments."""
+    rows, next_cursor = Splits(session, org_id).page(_get_doc(session, org_id, doc_id), limit, cursor)
+    stale = _stale_flags(session, doc_id, rows)
+    return SplitList(splits=[SplitSummary.of(r, stale.get(r.id, False)) for r in rows], next_cursor=next_cursor)
 
 
 # --- batch processes --------------------------------------------------------------------------------------------

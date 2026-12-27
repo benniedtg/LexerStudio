@@ -75,7 +75,7 @@ def _documents_busy(session: Session, org_id: str, document_ids: list[str]) -> b
     return pending_documents(session, document_ids) or session.scalar(
         select(Job.id)
         .where(
-            Job.org_id == org_id, Job.document_id.in_(document_ids), Job.kind.in_(("parse", "extract")),
+            Job.org_id == org_id, Job.document_id.in_(document_ids), Job.kind.in_(("parse", "extract", "split")),
             Job.status.in_(PENDING_JOBS),
         )
         .limit(1)

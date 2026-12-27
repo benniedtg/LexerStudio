@@ -278,3 +278,21 @@ def test_prompt_size_counts_the_message_chat_sends(model_server):
     chat = json.loads(model_server.requests[-1].content)
     assert request.url.path == "/tokenize"
     assert {k: chat[k] for k in ("model", "messages", "chat_template_kwargs")} == body
+
+
+def test_healthy_asks_the_servers_health_with_the_key_and_takes_any_failure_as_not_yet(monkeypatch):
+    monkeypatch.setattr(settings, "model_api_key", "secret")
+    seen, answers = [], [httpx.Response(503), httpx.ConnectError("refused"), httpx.Response(200)]
+
+    def handler(request):
+        seen.append((str(request.url), request.headers["Authorization"]))
+        answer = answers[len(seen) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(models, "transport", httpx.MockTransport(handler))
+    assert [models.healthy("http://split.test") for _ in answers] == [False, False, True]
+    assert seen == [("http://split.test/health", "Bearer secret")] * 3
+    with pytest.raises(models.ModelServerUnavailable):
+        models.healthy("")
