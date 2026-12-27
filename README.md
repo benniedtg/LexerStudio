@@ -55,12 +55,27 @@ Choose the fields you need and get JSON shaped by your schema.
   available. Export verified values as JSON and inspect confidence, unverified candidates, and schema issues in
   Studio.
 
+### Split
+
+Find the separate documents inside one PDF, such as a run of invoices followed by a contract. Built, but not switched on
+yet: see the last point.
+
+- **Categories in your own words.** Name each kind of document and describe it. Pages that fit none go to
+  `uncategorized`, unless you turn that off.
+- **One segment per document, a score for every page.** Three invoices in a row are three segments, and each page belongs
+  to exactly one. In Studio, a slider sets the confidence below which a page is marked for checking, and the result
+  downloads as JSON or CSV.
+- **Off until you give it a model server.** Split runs a larger model on a server of its own
+  ([setup](docs/deploy.md#split-m6)). Until that is set, Studio shows it as "coming soon". Its accuracy target has not
+  been met on files it had not seen; the results so far are in [`docs/m6-eval.md`](docs/m6-eval.md).
+
 ### Search and ask
 
 - **Find a section or an individual row.** Search an indexed document by keyword or meaning. Table rows stay
   searchable with their column names, including when the table continues across pages.
 - **Search and chat across a notebook.** Group files under one configuration and scope questions by file selection,
-  metadata, or tags. A chat citation opens the cited file and highlights the passage in Studio.
+  metadata, or tags. A question that asks for more than a fact gets an overview and cited points under headings. A chat
+  citation opens the cited file and highlights the passage in Studio.
 - **Check the answer on the page.** Lexer Studio checks quoted citations against the retrieved passages and marks
   each answer as `verified`, `unverified`, or `not_found`.
 
@@ -79,6 +94,7 @@ Choose the fields you need and get JSON shaped by your schema.
 |---|---|---|
 | Search in a 200-page document | recall@10 **0.945**, MRR **0.897** | 55 golden questions, hybrid search + reranker |
 | Single-document answers with checked quotes | accuracy **0.87–0.91**, **100%** of unanswerable questions answered "not found" | 3 golden documents, 135 questions |
+| Answers across a notebook's files | accuracy **0.86** on the golden questions and **0.96** on ten other files | [`docs/notebook-plan.md`](docs/notebook-plan.md) |
 | Answer latency, 200 pages | ask p95 **2.82 s**, search p95 **1.02 s** | production host (VPS) calling an A10 on Modal |
 | Field extraction | **0.944** of values right on 89 generated documents; **0** wrong high-confidence values on the real holdout | `tools/eval_extract.py` |
 | Line items and other lists | **0.999** of 2,904 cells right on generated documents | `tools/eval_extract.py --lists` |
@@ -98,13 +114,13 @@ Choose the fields you need and get JSON shaped by your schema.
    committing the document and any parse job to Postgres.
 2. **Parse.** The main worker claims the job with `FOR UPDATE SKIP LOCKED`. Fast mode can use the GPU parse service
    or run Docling locally. Vision mode sends page images to a separate model endpoint and uses local Docling for
-   pages it cannot read. The worker saves immutable parse artifacts. A dedicated index and extraction worker can
-   keep claiming jobs during a long parse.
+   pages it cannot read. The worker saves immutable parse artifacts. A second worker takes only index, extraction and
+   split jobs, so they keep moving during a long parse.
 3. **Index.** With retrieval enabled, the worker chunks the final result, embeds the entries on the model server,
    and writes them to Postgres. Notebook files enable retrieval automatically.
-4. **Search, ask, or extract.** The API combines vector and keyword matches in Postgres and calls the model server
+4. **Search, ask, extract, or split.** The API combines vector and keyword matches in Postgres and calls the model server
    for reranking and answers. It checks answer quotes against the retrieved passages. Extraction jobs use the same
-   model server and save values with their evidence.
+   model server and save values with their evidence. Split jobs call a larger model on a server of its own.
 5. **Expire.** The janitor deletes documents when their retention ends and finishes requested deletions.
 
 The API never runs a model. Embedding, reranking and the VLM are three vLLM processes in one container on one GPU
@@ -217,8 +233,10 @@ originals and immutable artifacts such as parse JSON, normalized PDFs, and page 
 | documents and their settings (retrieval, parse mode, retention) | `result.json` of every parse attempt, page images, normalized PDF |
 | jobs: the queue, leases, stage, time left, stats | extraction `result.json`: values, quotes and boxes |
 | parse results: pointers to immutable files | |
+| notebooks, conversations and messages | |
 | chunk sets and chunks: text, `halfvec(1024)` embeddings, `tsvector` | |
 | extractions: schema, reuse hash, counts | |
+| splits: categories, and segments as page numbers with scores | |
 | deletions, batch processes, model server state | |
 
 ### Core tables
@@ -227,13 +245,18 @@ originals and immutable artifacts such as parse JSON, normalized PDFs, and page 
 erDiagram
     organizations ||--o{ api_keys : "hashed keys + scopes"
     organizations ||--o{ documents : owns
-    documents ||--o{ jobs : "parse / index / extract"
+    organizations ||--o{ notebooks : owns
+    notebooks |o--o{ documents : "files"
+    notebooks ||--o{ conversations : has
+    conversations ||--o{ messages : contains
+    documents ||--o{ jobs : "parse / index / extract / split"
     documents ||--o{ parse_results : "immutable versions"
     jobs ||--o{ parse_results : publishes
     documents |o--o| parse_results : "latest_parse_result_id"
     parse_results ||--o{ chunk_sets : "indexed as"
     chunk_sets ||--o{ chunks : contains
     parse_results ||--o{ extractions : "extracted from"
+    parse_results |o--o{ splits : "split from"
     processes ||--o{ process_items : batches
     process_items }o--o| documents : "one per file"
 
@@ -248,7 +271,7 @@ erDiagram
     }
     jobs {
         string id PK
-        string kind "parse, index, extract"
+        string kind "parse, index, extract, split"
         string status "queued to succeeded"
         timestamptz locked_until "lease, claimed with SKIP LOCKED"
         int attempts
@@ -272,7 +295,7 @@ erDiagram
     chunks {
         string id PK
         string chunk_set_id FK
-        string kind "chunk, table_row, figure"
+        string kind "chunk, table_row, figure, page"
         text content "shown to the reader"
         text embed "text that is embedded and indexed"
         halfvec embedding "1024 dims, pgvector"
@@ -285,6 +308,12 @@ erDiagram
         json schema "field order preserved"
         string storage_prefix "values and evidence in result.json"
     }
+    splits {
+        string id PK
+        string identity "reuse hash"
+        jsonb categories "the user's names and descriptions"
+        jsonb segments "category, pages and scores, no document text"
+    }
 ```
 
 ### One row per searchable entry
@@ -295,7 +324,7 @@ CREATE TABLE chunks (
   org_id        varchar(40) REFERENCES organizations,
   chunk_set_id  varchar(40) REFERENCES chunk_sets,  -- btree index
   ordinal       integer,
-  kind          varchar(20),     -- chunk | table_row | figure
+  kind          varchar(20),     -- chunk | table_row | figure | page (a notebook file's page summary)
   content       text,            -- what the reader sees
   embed         text,            -- what is searched: content plus caption, column names, heading path
   block_ids     text[],
@@ -307,8 +336,8 @@ CREATE TABLE chunks (
 ```
 
 A chunk set is the index of one parse result for one setting. It is immutable and unique on (parse result,
-chunking mode, size, embedding model, chunker version, summary model), so a re-parse or a new model builds a new
-set while old citations keep resolving.
+chunking mode, size, embedding model, chunker version, summary models, file context), so a re-parse or a new model
+builds a new set while old citations keep resolving.
 
 ### How a question is answered
 
@@ -365,9 +394,10 @@ for plain questions. A query with quotes, `-word` or `or` keeps its websearch me
 
 **Design choices**
 
-- **Exact vector search, no ANN index.** Search runs inside one document's chunk set, at most a few thousand rows,
+- **Exact vector search, no ANN index.** A document search runs inside one chunk set, at most a few thousand rows,
   so exact cosine distance is fast (database share p50 0.09 s on 1,500 entries) and recall is not traded away.
-  `halfvec` halves the vector storage.
+  `halfvec` halves the vector storage. A notebook search covers the chunk sets of the files in scope: the same share is
+  p95 1.15–1.52 s in a worst case of 200 files, where the keyword list costs as much as the vectors.
 - **Tenancy in every query.** Rows carry `org_id` (or belong to a row that does), and every query filters on it.
 - **The queue is a table.** Workers claim with `FOR UPDATE SKIP LOCKED` and a 60 s lease renewed every 20 s, at most
   3 attempts; renewal and completion are fenced on the attempt number. Enqueuing shares the upload's transaction,
@@ -507,6 +537,9 @@ index is ready.
 With `LEXER_STUDIO_MODELS_MANAGED=true`, run `uv run lexer-studio models-supervisor` alongside the API and workers to keep
 the server available while jobs and queries need it.
 
+Split needs a model server of its own, a 27B model on an H100. Set it up with
+[`docs/deploy.md`](docs/deploy.md#split-m6), or leave `LEXER_STUDIO_SPLIT_URL` empty to keep Split off.
+
 ### 6. Tests and tools
 
 From `backend/`, with the database from step 2 running:
@@ -565,7 +598,8 @@ On Windows, Lexer Studio runs in WSL2.
 | Parsing | Docling, docling-layout-heron (RT-DETRv2), TableFormer, RapidOCR (PP-OCRv6), CodeFormulaV2, pypdfium2 |
 | Vision parsing | OvisOCR3 on vLLM |
 | Search and answers | Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, Qwen3.5-4B on vLLM; rapidfuzz quote checks |
-| GPUs | Modal: A10 (or L40S), memory snapshots for fast starts, on demand |
+| Split | Qwen3.5-27B-FP8 on vLLM, reading page text and page images |
+| GPUs | Modal: A10 (or L40S), memory snapshots for fast starts, on demand; an H100 for Split |
 | Studio | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, KaTeX |
 | Deployment | Docker Compose on one VPS, GitHub Actions for checks and deploys |
 
@@ -580,8 +614,10 @@ backend/lexer_studio/
   vlmparse/     vision mode: the document VLM client and its adapter to the same result format
   retrieval/    chunking, indexing, hybrid search, grounded answers
   extract/      schema compiler, context, model calls, value checks, lists
-  gpu/          Modal apps (parse service, model server, vision parser), clients and the supervisor
-backend/tools/  benchmarks and eval harnesses (eval_search, eval_ask, eval_extract, table_bench, label_bench, bench)
+  notebooks/    notebooks: files, tags and filters, search, chat, removal
+  split/        finding the documents inside one PDF: page questions, whole-file outline, scores, the split job
+  gpu/          Modal apps (parse service, model server, vision parser, Split's model server), clients and the supervisor
+backend/tools/  benchmarks and eval harnesses (eval_search, eval_ask, eval_extract, eval_split, table_bench, label_bench, bench)
 backend/tests/  pytest suite with generated PDF fixtures and golden sets
 web/            Studio (Next.js)
 docs/           design, plans, evaluations and runbooks
@@ -598,5 +634,7 @@ SPEC.md         product and technical spec
 | Deploy on one server, GPU apps, CI/CD | [`docs/deploy.md`](docs/deploy.md), [`docs/model-server.md`](docs/model-server.md), [`docs/worker.md`](docs/worker.md) |
 | Search and answer evaluation | [`docs/m2c-eval.md`](docs/m2c-eval.md) |
 | Field and list extraction evaluation | [`docs/m3-eval.md`](docs/m3-eval.md), [`docs/m4-eval.md`](docs/m4-eval.md) |
+| Notebooks: design and evaluation | [`docs/notebook-plan.md`](docs/notebook-plan.md) |
+| Split: design and evaluation | [`docs/m6-plan.md`](docs/m6-plan.md), [`docs/m6-eval.md`](docs/m6-eval.md) |
 | Parsing benchmarks | [`docs/table-benchmark.md`](docs/table-benchmark.md), [`docs/label-benchmark.md`](docs/label-benchmark.md), [`docs/symbol-benchmark.md`](docs/symbol-benchmark.md) |
 | How parsing went from 2,000 s to 28 s | [`docs/parse-speed.md`](docs/parse-speed.md) |

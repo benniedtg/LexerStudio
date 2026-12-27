@@ -1287,26 +1287,26 @@ opened. The complete license is preserved in
         <text x="778" y="314" class="t-muted" font-size="10.5" text-anchor="middle">/data/storage</text>
         </g>
 
-        <g id="node-worker" data-node-id="worker" data-node-label="Main worker" tabindex="0" role="button" aria-label="Focus Main worker, Parse, index, and extract, Docker Compose host" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Parse, index, and extract" data-node-context="Docker Compose host">
-          <title>Main worker · Parse, index, and extract · Docker Compose host</title>
+        <g id="node-worker" data-node-id="worker" data-node-label="Main worker" tabindex="0" role="button" aria-label="Focus Main worker, Every kind of job, Docker Compose host" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Every kind of job" data-node-context="Docker Compose host">
+          <title>Main worker · Every kind of job · Docker Compose host</title>
           <rect x="698" y="448" width="166" height="60" rx="8" class="c-mask"/>
           <rect x="698" y="448" width="166" height="60" rx="8" class="c-backend" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(704 454) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" x="781" y="476" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Main worker</text>
-        <text x="781" y="492" class="t-muted" font-size="10.5" text-anchor="middle">Parse, index, and extract</text>
+        <text x="781" y="492" class="t-muted" font-size="10.5" text-anchor="middle">Every kind of job</text>
         </g>
 
-        <g id="node-model-worker" data-node-id="model-worker" data-node-label="Model worker" tabindex="0" role="button" aria-label="Focus Model worker, Index and extract only, Docker Compose host" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Index and extract only" data-node-context="Docker Compose host">
-          <title>Model worker · Index and extract only · Docker Compose host</title>
+        <g id="node-model-worker" data-node-id="model-worker" data-node-label="Model worker" tabindex="0" role="button" aria-label="Focus Model worker, Index, extract, split, Docker Compose host" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Index, extract, split" data-node-context="Docker Compose host">
+          <title>Model worker · Index, extract, split · Docker Compose host</title>
           <rect x="346" y="398" width="147" height="60" rx="8" class="c-mask"/>
           <rect x="346" y="398" width="147" height="60" rx="8" class="c-backend" data-animate="node" style="--step: 11; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(352 404) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" x="419.5" y="426" class="t-primary" font-size="13.7" font-weight="600" text-anchor="middle">Model worker</text>
-        <text x="419.5" y="442" class="t-muted" font-size="10.5" text-anchor="middle">Index and extract only</text>
+        <text x="419.5" y="442" class="t-muted" font-size="10.5" text-anchor="middle">Index, extract, split</text>
         </g>
 
         <g id="node-supervisor" data-node-id="supervisor" data-node-label="Model supervisor" tabindex="0" role="button" aria-label="Focus Model supervisor, Demand and readiness, Docker Compose host" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Demand and readiness" data-node-context="Docker Compose host">
