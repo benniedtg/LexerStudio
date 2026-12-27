@@ -93,22 +93,23 @@ class FoundFile:
 
     LABEL_PATH, LABEL_TITLE = 120, 80  # characters of the path and the title in the answer prompt
 
-    def __init__(self, doc: Document):
-        self.doc = doc
+    def __init__(self, doc: Document, guide: str | None = None):
+        """`guide`: the line the file's chunk set says it is (ChunkSet.guide), for its label."""
+        self.doc, self.guide = doc, guide
 
     @property
     def title(self) -> str:
         return self.doc.title or indexing.filename_title(self.doc.filename)
 
     @property
-    def label(self) -> str:
-        """The file's name in the answer prompt: its path, which no other file of the notebook has, and its title. Each
-        is cut (the path from its start), so the labels of search.RERANK passages fit the model's context with their
-        text."""
+    def label(self) -> tuple[str, str]:
+        """How the answer prompt names the file: its path, which no other file of the notebook has, and what it is: its
+        guide, else its title. Path and title are cut (the path from its start), as the guide is
+        (indexing.GUIDE_CHARS), so those of search.RERANK passages fit the model's context with their text."""
         path = self.doc.notebook_path
         if len(path) > self.LABEL_PATH:
             path = "…" + path[-self.LABEL_PATH:]
-        return f"{path}: {self.title[:self.LABEL_TITLE]}"
+        return path, self.guide or self.title[:self.LABEL_TITLE]
 
     def hit_out(self, hit: SearchHit) -> dict:
         """A hit in the file as the API returns it: with the file's document_id, filename, path and title."""

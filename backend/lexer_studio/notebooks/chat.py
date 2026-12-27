@@ -100,7 +100,7 @@ class NotebookAnswer:
     def __init__(self, scope: Scope, read: Callable[[ChunkSet], ParseResponse]):
         self.scope, self.read = scope, read
         self.by_set = scope.ready  # each file and its chunk set, by chunk set id
-        self.labels = {set_id: FoundFile(doc).label for set_id, (doc, _) in self.by_set.items()}
+        self.labels = {set_id: FoundFile(doc, chunk_set.guide).label for set_id, (doc, chunk_set) in self.by_set.items()}
 
     def to(self, question: str) -> answer.Answer:
         """Search the files in scope and answer from the hits as M2c does: the same budget, abstain threshold, quote
@@ -135,8 +135,9 @@ class NotebookAnswer:
         """The passages for a question that wants detail."""
         session = self.scope.session
         summaries = search.pages(session, [chunk_set for _, chunk_set in self.by_set.values()], question)
+        labels = {set_id: ": ".join(label) for set_id, label in self.labels.items()}
         with ThreadPoolExecutor(1) as pool:  # beside the topics' searches
-            picked = pool.submit(answer.pick_pages, question, summaries, self.labels)
+            picked = pool.submit(answer.pick_pages, question, summaries, labels)
             more = [self._hits(topic, "fused") for topic in topics]
             pages = picked.result()
         return answer.widen(session, [hits, *more], pages)
