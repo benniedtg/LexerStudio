@@ -8,6 +8,9 @@ Lexer Studio is a document processing API and review workspace for PDFs and scan
 fields and line items into JSON using a schema you supply, and lets you search or ask questions about an indexed
 document or notebook. In Studio, citations open the supporting passage or table cell on the source page.
 
+<img alt="Studio parses two sample files; clicking a table on the page opens its parsed table beside it, then the Markdown and JSON" src="docs/assets/demo.gif" width="100%">
+
+<sub>Parsing two made-up sample files in Studio: each region on the page is linked to its parsed block, Markdown and JSON.</sub>
 
 <p>
   <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
