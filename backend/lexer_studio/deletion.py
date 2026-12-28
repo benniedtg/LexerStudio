@@ -25,8 +25,9 @@ from sqlalchemy.orm import Session
 
 from lexer_studio.auth import Caller
 from lexer_studio.config import settings
-from lexer_studio.db import Conversation, Deletion, Document, Job, Notebook, ParseResult, SessionLocal, init_db, new_id
+from lexer_studio.db import Conversation, Deletion, Document, Job, Notebook, ParseResult, ProcessItem, SessionLocal, init_db, new_id
 from lexer_studio.extract.job import purge_extractions
+from lexer_studio.processes import PENDING
 from lexer_studio.procs import writer_alive
 from lexer_studio.retrieval.indexing import purge_index
 from lexer_studio.split.splits import Splits
@@ -365,33 +366,62 @@ EXPIRY_BATCH = 100
 _FINISHED = ("succeeded", "partial", "failed")
 
 
-def expire_due(session: Session) -> int:
-    """Documents expire (config.document_retention_hours): start the clock of each one whose first parse has
-    finished, then request deletion of up to EXPIRY_BATCH that are past their expires_at, as a user's DELETE does.
-    Re-parses and extractions never move the clock. Returns how many deletions were requested."""
+def _first_parse():
+    """Whether a parse of the document has finished, and when the first one did."""
     finished = and_(Job.document_id == Document.id, Job.kind == "parse", Job.status.in_(_FINISHED),
                     Job.finished_at.is_not(None))
-    first = select(func.min(Job.finished_at)).where(finished).scalar_subquery()
+    return select(Job.id).where(finished).exists(), select(func.min(Job.finished_at)).where(finished).scalar_subquery()
+
+
+def _retention():
+    return Document.retention_hours * literal_column("interval '1 hour'")
+
+
+def expires_at():
+    """When a document expires, also in the seconds before expire_due has written it down; null without a retention or
+    a finished parse."""
+    return func.coalesce(Document.expires_at, _first_parse()[1] + _retention())
+
+
+def _due():
+    """Past its time: counted from its first parse, or from the upload of a file nobody ever started (one waiting for
+    its turn in a batch was started, though it has no job yet)."""
+    never_started = and_(
+        Document.expires_at.is_(None), Document.created_at + _retention() <= func.now(),
+        ~select(Job.id).where(Job.document_id == Document.id).exists(),
+        ~select(ProcessItem.id).where(ProcessItem.document_id == Document.id, ProcessItem.status.in_(PENDING)).exists(),
+    )
+    return and_(Document.retention_hours.is_not(None), Document.lifecycle == "active",
+                or_(Document.expires_at <= func.now(), never_started))
+
+
+def expire_due(session: Session) -> int:
+    """Documents expire (config.document_retention_hours): start the clock of each one whose first parse has
+    finished, then request deletion of up to EXPIRY_BATCH that are past their time, as a user's DELETE does.
+    Re-parses and extractions never move the clock. Returns how many deletions were requested."""
+    has_finished, first = _first_parse()
     session.execute(
         update(Document)
         .where(Document.retention_hours.is_not(None), Document.expires_at.is_(None), Document.lifecycle == "active",
-               select(Job.id).where(finished).exists())
-        .values(expires_at=first + Document.retention_hours * literal_column("interval '1 hour'"))
+               has_finished)
+        .values(expires_at=first + _retention())
         .execution_options(synchronize_session=False)
     )
     session.commit()
     due = session.execute(
-        select(Document.id, Document.org_id)
-        .where(Document.retention_hours.is_not(None), Document.lifecycle == "active", Document.expires_at <= func.now())
-        .order_by(Document.expires_at)
-        .limit(EXPIRY_BATCH)
+        select(Document.id, Document.org_id).where(_due())
+        .order_by(func.coalesce(Document.expires_at, Document.created_at)).limit(EXPIRY_BATCH)
     ).all()
+    requested = 0
     for doc_id, org_id in due:
-        try:
-            request(session, Caller(org_id=org_id, key_id=EXPIRY_ACTOR, scopes=frozenset()), doc_id)
-        except NotFound:  # deleted by hand meanwhile
+        # Whoever starts a file locks it first. Look again under that lock: it may have been started meanwhile.
+        session.execute(select(Document.id).where(Document.id == doc_id).with_for_update())
+        if session.scalar(select(Document.id).where(Document.id == doc_id, _due())) is None:
             session.rollback()
-    return len(due)
+            continue
+        request(session, Caller(org_id=org_id, key_id=EXPIRY_ACTOR, scopes=frozenset()), doc_id)
+        requested += 1
+    return requested
 
 
 def _expire() -> int:

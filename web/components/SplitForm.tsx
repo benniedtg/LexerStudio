@@ -68,8 +68,8 @@ export function SplitForm() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge px-4 py-2.5">
-        <Link href="/" className="text-sm text-ink-muted hover:text-ink">← Documents</Link>
         <h1 className="font-semibold">New split</h1>
+        <Link href="/split/history" className="ml-auto rounded-xl px-3 py-1.5 text-sm font-medium btn">History</Link>
       </header>
 
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,2fr)] md:grid-cols-2 md:grid-rows-1">

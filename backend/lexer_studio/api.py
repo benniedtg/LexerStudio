@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import Body, Depends, FastAPI, Form, Header, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -36,6 +37,9 @@ from lexer_studio.extract.schema import (
 )
 from lexer_studio.gpu import model_server
 from lexer_studio.gpu.models import ModelServerUnavailable
+from lexer_studio.history.page_counts import PageCounts
+from lexer_studio.history.runs import BadCursor, Feature, Runs
+from lexer_studio.history.views import CountView, PageCountsView, RunList, RunView
 from lexer_studio.jobs import enqueue_parse
 from lexer_studio.notebooks.chat import Chat, Posted
 from lexer_studio.notebooks.configuration import NotebookConfig
@@ -696,6 +700,38 @@ def get_job_result(job_id: str, org_id: str = Depends(require_org), session: Ses
     result = found.get("final") or found.get("preliminary")
     markdown, items = result_pages(_read_result(result)) if result is not None else (None, None)
     return JobResult(job=result_job(job, session.get(Document, job.document_id)), markdown=markdown, items=items)
+
+
+# --- history and page counts (docs/home-plan.md) -------------------------------------------------------------------
+
+
+@app.get("/v1/history/{feature}", response_model=RunList)
+def list_runs(
+    feature: Feature, limit: int = Query(50, ge=1, le=200), cursor: str | None = None,
+    org_id: str = Depends(require_org), session: Session = Depends(get_session),
+) -> RunList:
+    """What was run in one feature, newest first, until its documents are deleted. The parse behind an extraction, a
+    split or a notebook's file is in no history."""
+    try:
+        runs, next_cursor = Runs(session, org_id, feature).page(limit, cursor)
+    except BadCursor:
+        raise _bad_request("The cursor is not one this endpoint returned.") from None
+    estimates = eta.estimates(session, [run.job for run in runs if run.job is not None])
+    return RunList(runs=[RunView.of(run, feature, estimates) for run in runs], next_cursor=next_cursor)
+
+
+@app.get("/v1/page-counts", response_model=PageCountsView)
+def page_counts(
+    tz: str = Query("UTC", description="The IANA time zone that decides where a day and the month begin."),
+    org_id: str = Depends(require_org), session: Session = Depends(get_session),
+) -> PageCountsView:
+    """The pages parsed and extracted this month, in total and by day. They outlive the documents."""
+    try:
+        zone = ZoneInfo(tz)
+    except (KeyError, ValueError, OSError):  # an unknown name, one that is a path, or a folder of zones
+        raise _bad_request("tz must be an IANA time zone, such as Australia/Sydney.") from None
+    counts = PageCounts(session, org_id).this_month(zone)
+    return PageCountsView(parsed=CountView.of(counts["parse"]), extracted=CountView.of(counts["extract"]))
 
 
 # --- field extraction (M3) ------------------------------------------------------------------------------------------

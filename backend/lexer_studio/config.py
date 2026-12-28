@@ -48,8 +48,8 @@ class Settings(BaseSettings):
     deletion_ledger: Path = REPO_ROOT / "ledger" / "deletions.jsonl"
     janitor_poll_s: float = 2.0
     # Documents uploaded while this is set are permanently deleted this many hours after their first parse finished,
-    # whatever its outcome and whatever happened since (deletion.expire_due); 0 keeps them until deleted by hand. Each
-    # document keeps the value it was uploaded with.
+    # whatever its outcome and whatever happened since, or after the upload if nobody started one (deletion.expire_due);
+    # 0 keeps them until deleted by hand. Each document keeps the value it was uploaded with.
     document_retention_hours: float = 48
     # Each converter process holds a lock on a file here while it may write (procs.hold_writer_lock), so the
     # janitor can prove it gone from another container. The worker and janitor must share it on one host's local
