@@ -47,8 +47,9 @@ Get structured page content for search, analysis, or review.
 
 Choose the fields you need and get JSON shaped by your schema.
 
-- **Custom schemas and templates.** Supply a JSON Schema or adapt one of 14 Studio templates for invoices, bank
-  statements, contracts, lab reports, and other document types. Validate the schema before running extraction.
+- **Custom schemas and templates.** Supply a JSON Schema or adapt one of 20 Studio templates for invoices, bills
+  of lading, bank statements, contracts, lab reports, and other document types. Validate the schema before running
+  extraction.
 - **Line items and nested records.** Read invoice line items and transactions across multi-page tables. Capture
   lists within records, such as each provider's specialties in a directory.
 - **Evidence for each field.** Review supporting quotes, page locations, and table cell references where
@@ -61,7 +62,8 @@ Find the separate documents inside one PDF, such as a run of invoices followed b
 yet: see the last point.
 
 - **Categories in your own words.** Name each kind of document and describe it. Pages that fit none go to
-  `uncategorized`, unless you turn that off.
+  `uncategorized`, unless you turn that off. Start from a template, such as shipping, insurance, or healthcare, and edit
+  it as a table or as JSON.
 - **One segment per document, a score for every page.** Three invoices in a row are three segments, and each page belongs
   to exactly one. In Studio, a slider sets the confidence below which a page is marked for checking, and the result
   downloads as JSON or CSV.

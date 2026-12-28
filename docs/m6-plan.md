@@ -409,6 +409,12 @@ appear only where the deployment has a server for Split (`split` in `GET /v1/me`
 **Form:** one PDF, the parse mode (as on the Extract form), the category rows (name, description, add, remove), and a
 switch, "Show pages that match no category", on by default. Then "Run split".
 
+**Added on 2026-12-28, on the user's request:** the categories are a table (name, description), with a JSON view of the
+same list to copy or paste. "Browse templates" fills in one of six sets (`web/lib/split-templates.json`): shipping and
+trade, legal, insurance, healthcare, finance and tax, receipts and expenses. It asks before it replaces typed
+categories. A template is only text for the form: the API knows nothing of it. Some descriptions follow those of the
+labelled bundles; none has been measured in this wording. "Edit categories" offers the same views and templates.
+
 **Result** (layout confirmed by the user on 2026-12-23): the document on the left, the categories on the right.
 
 ```
