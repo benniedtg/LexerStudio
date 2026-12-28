@@ -2,13 +2,14 @@
 
 usage (from backend/; --run needs LEXER_STUDIO_SPLIT_URL and LEXER_STUDIO_MODEL_API_KEY exported, and the VLM's settings too for
 a bundle not parsed yet, see docs/model-server.md):
-  uv run python tools/eval_split.py --half tuning|checking|gate --results DIR [--run] [--bundles DIR]
+  uv run python tools/eval_split.py --half tuning|checking|gate|fresh --results DIR [--run] [--bundles DIR]
 
 --bundles is the folder of test bundles, kept outside the repository. Its label files make the two halves and the gate:
   labels.json          the first real bundles, all checking; the single files listed there only feed the joined ones
   joined/labels.json   the bundles made by joining those single files, all tuning
   real/labels.json     the later real bundles, each with its own `half`
   gate/labels.json     the new bundles for the final check, in neither half whatever their `half` says
+  fresh/labels.json    ten more for the launch check, since the ones in gate/ were looked at; in neither half either
 --results holds one <bundle>.json per bundle of the half, with the split response's `segments` (docs/m6-plan.md §2).
 A missing bundle stops the scoring, since leaving one out would change the figure.
 
@@ -43,8 +44,8 @@ MEASURES = ("labelled", "right", "found", "sure", "sure_right", "breaks", "misse
 
 
 def load_half(root: Path, half: str) -> dict[str, dict]:
-    """The label entries of one half, or of the gate, by file name, each with its PDF's `path` and its `categories`."""
-    folders = (root, root / "joined", root / "real", root / "gate")
+    """The label entries of one half, `gate` or `fresh`, by file name, each with its PDF's `path` and `categories`."""
+    folders = (root, root / "joined", root / "real", root / "gate", root / "fresh")
     labels = {folder: json.loads((folder / "labels.json").read_text()) for folder in folders}
     singles = {
         document["from"] for entry in labels[root / "joined"]["files"].values() for document in entry["documents"]
@@ -53,8 +54,8 @@ def load_half(root: Path, half: str) -> dict[str, dict]:
     for folder, held in labels.items():
         for name, entry in held["files"].items():
             own_half = entry.get("half") or ("tuning" if folder.name == "joined" else "checking")
-            if folder.name == "gate":
-                own_half = "gate"
+            if folder.name in ("gate", "fresh"):
+                own_half = folder.name
             if own_half == half and not (folder == root and name in singles):
                 categories = held["category_sets"][entry["category_set"]]
                 files[name] = entry | {"path": folder / name, "categories": categories}
@@ -223,7 +224,7 @@ def report(rows: dict[str, dict[str, int]]) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Score split results against the labelled bundles.")
-    parser.add_argument("--half", choices=["tuning", "checking", "gate"], required=True)
+    parser.add_argument("--half", choices=["tuning", "checking", "gate", "fresh"], required=True)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--run", action="store_true", help="split the bundles first")
     parser.add_argument("--bundles", type=Path, default=Path.home() / "dataset" / "split-bundles")

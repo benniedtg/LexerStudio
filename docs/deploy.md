@@ -122,9 +122,15 @@ cd backend && .venv/bin/modal run -m lexer_studio.gpu.split_app::fetch
 cd backend && .venv/bin/modal deploy -m lexer_studio.gpu.split_app
 ```
 
+The deploy doesn't print the server's URL; this does:
+
+```bash
+cd backend && .venv/bin/python -c 'import modal; print(modal.Server.from_name("lexer-studio-split", "SplitModel").get_url())'
+```
+
 In `.env`:
 
-- `LEXER_STUDIO_SPLIT_URL`: the server URL the deploy prints.
+- `LEXER_STUDIO_SPLIT_URL`: the URL printed by the last command.
 - `LEXER_STUDIO_MODEL_API_KEY`: already set for the model server; Modal checks the same key here.
 
 Without `LEXER_STUDIO_SPLIT_URL`, Studio shows Split as "coming soon" and the API refuses a split (`503

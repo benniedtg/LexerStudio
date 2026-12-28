@@ -57,8 +57,8 @@ Choose the fields you need and get JSON shaped by your schema.
 
 ### Split
 
-Find the separate documents inside one PDF, such as a run of invoices followed by a contract. Built, but not switched on
-yet: see the last point.
+Find the separate documents inside one PDF, such as a run of invoices followed by a contract. Check its results before
+you rely on them: see the last point.
 
 - **Categories in your own words.** Name each kind of document and describe it. Pages that fit none go to
   `uncategorized`, unless you turn that off.

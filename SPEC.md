@@ -1,6 +1,6 @@
 # Lexer Studio v1 — Product & Technical Spec
 
-Status: rev 4.3 · 2026-12-27 · Split built, not live yet (`docs/m6-plan.md`).
+Status: rev 4.3 · 2026-12-28 · Split live, accuracy bar not met on new files (`docs/m6-plan.md`).
 Rev 4.2 · 2026-12-16 · Notebooks approved and built (`docs/notebook-plan.md`).
 Rev 4.1 · 2026-12-04 · M3 approved; data schema refined at the user's request. The golden set and scorer
 are built (plan Phase 2); schema compilation is next.
@@ -131,7 +131,8 @@ Rev 4.3 (approved 2026-12-23): Split, the documents inside one PDF.
   for each page. Pages that fit no category come back as `uncategorized`.
 - **Results only:** Studio downloads the result as JSON or CSV. Exporting segments as PDFs or a ZIP is no longer in v1.
 - **Accuracy first:** the engine must pass a bar on the user's own bundles before the API and Studio page are built.
-  Changed on 2026-12-27: both are built, and the bar decides when Split goes live (`docs/m6-plan.md`, §5).
+  Changed on 2026-12-27: both are built, and the bar decides when Split goes live. Changed on 2026-12-28: the user
+  launched it without a new check (`docs/m6-plan.md`, §5).
 
 Sections updated: §1, §2, §3, §5 (M6), §7, §8 and §11. Plan: `docs/m6-plan.md`.
 
@@ -1405,7 +1406,8 @@ Qwen3.5-4B did not reach the accuracy bar, with prompt changes or with fine-tuni
 untrained 27B with page pictures passes it on the bundles it was chosen on, but not on 10 new ones: 40 of 74 documents
 right on 2026-12-26 (`docs/m6-eval.md`). Reasoning over the whole file, in the engine since 2026-12-27, gets 68 of those
 and as many as before on the older bundles, but only 33 of 49 on ten fresh ones. Two faults behind that are fixed. The
-API and Studio are built on this engine; Split goes live only after a check on fresh bundles and the user's yes.
+API and Studio are built on this engine; Split has been live since 2026-12-28, by the user's
+decision and without a check on fresh bundles (`docs/m6-plan.md`, §5).
 
 ### M4 and M7 (outlines, each detailed before its milestone)
 
