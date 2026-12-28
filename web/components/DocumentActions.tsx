@@ -5,8 +5,10 @@ import { useEffect, useRef, useState } from "react";
 const MENU_WIDTH = 192;
 
 /** "⋯" menu for one document: what can be done with it, then its permanent deletion. */
-export function DocumentActions({ label, actions = [], onDelete }: {
+export function DocumentActions({ label, text, actions = [], onDelete }: {
   label: string;
+  /** Shown on the button in place of the dots: what all the actions do. */
+  text?: string;
   actions?: { label: string; onSelect: () => void }[];
   onDelete?: () => void;
 }) {
@@ -38,17 +40,24 @@ export function DocumentActions({ label, actions = [], onDelete }: {
         onClick={(e) => {
           e.preventDefault(); // inside a link card: open the menu, don't follow the link
           const r = e.currentTarget.getBoundingClientRect();
-          setOpen((v) => (v ? null : { top: r.bottom + 4, left: Math.max(8, r.right - MENU_WIDTH) }));
+          setOpen((v) => (v ? null : { top: r.bottom + 4, left: Math.max(8, text ? Math.min(r.left, window.innerWidth - MENU_WIDTH - 8) : r.right - MENU_WIDTH) }));
         }}
         aria-haspopup="menu"
         aria-expanded={open !== null}
-        aria-label={`Actions for ${label}`}
-        className="grid size-7 place-items-center rounded-lg text-ink-muted hover:text-ink hover:bg-shade aria-expanded:bg-shade"
+        aria-label={text ? `${text} ${label}` : `Actions for ${label}`}
+        className={text
+          ? "flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium btn"
+          : "grid size-7 place-items-center rounded-lg text-ink-muted hover:text-ink hover:bg-shade aria-expanded:bg-shade"}
       >
-        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden>
-          <circle cx="3" cy="8" r="1.4" />
-          <circle cx="8" cy="8" r="1.4" />
-          <circle cx="13" cy="8" r="1.4" />
+        {text}
+        <svg viewBox="0 0 16 16" className={text ? "size-3" : "size-4"} fill="currentColor" aria-hidden>
+          {text ? <path d="M3 5.5h10L8 11z" /> : (
+            <>
+              <circle cx="3" cy="8" r="1.4" />
+              <circle cx="8" cy="8" r="1.4" />
+              <circle cx="13" cy="8" r="1.4" />
+            </>
+          )}
         </svg>
       </button>
       {open && (

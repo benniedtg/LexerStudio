@@ -12,9 +12,11 @@ export default function SplitPage({ searchParams }: PageProps<"/split">) {
   );
 }
 
-/** No document yet: upload it. Otherwise the document's pages beside its newest split. */
+/** No document yet: upload it. Otherwise the document's pages beside the split named in the address, or its newest. */
 async function Split({ searchParams }: Pick<PageProps<"/split">, "searchParams">) {
-  const { document } = await searchParams;
-  if (typeof document === "string") return <Viewer key={document} id={document} split />;
+  const { document, run } = await searchParams;
+  if (typeof document === "string") {
+    return <Viewer key={`${document} ${run}`} id={document} split run={typeof run === "string" ? run : undefined} />;
+  }
   return <SplitForm />;
 }

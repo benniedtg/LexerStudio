@@ -11,6 +11,7 @@ import { DeleteDialog } from "@/components/DeleteDialog";
 import { DocumentActions } from "@/components/DocumentActions";
 import { ExtractPanel } from "@/components/ExtractPanel";
 import type { EvidenceBox } from "@/components/ExtractResults";
+import { FEATURES } from "@/components/features";
 import { Formula, formulaLatex, MathText } from "@/components/Formula";
 import { JobJson } from "@/components/JobJson";
 import { type Box, PageView, sourceLabel } from "@/components/PageView";
@@ -88,19 +89,23 @@ function scrollToBlock(el: Element): (() => void) | undefined {
 }
 
 /**
- * A document's source pages beside its parse result. `process`: the /process layout, two panels from the start of
+ * A document's source pages beside its parse result. `process`: the /parse layout, two panels from the start of
  * the parse, with the document's configuration above the result, and the Explore tab only when retrieval is on. A
  * `pinned` result has both while it is the document's latest parse, the one search reads.
  * `extract`: the /extract layout, the pages beside the Extract panel only; the parse runs behind it and its blocks
  * are neither listed nor drawn.
  * `split`: the /split layout, the same with the document's split in place of the Extract panel.
  */
-export function Viewer({ id, process = false, extract = false, split: splitting = false, pinned, highlight = null }: {
+export function Viewer({ id, process = false, extract = false, split: splitting = false, run, pinned, standalone = !pinned, highlight = null }: {
   id: string;
   process?: boolean;
   extract?: boolean;
   split?: boolean;
+  /** The extraction or split to open; without it, the document's newest. */
+  run?: string;
   pinned?: { parseResultId: string; extractionId: string | null };
+  /** A page of its own, with a way back and Delete. A pinned result is otherwise part of another page. */
+  standalone?: boolean;
   /** Blocks (and table cells) to highlight, chosen outside the viewer (a notebook's citation); the first is scrolled to. */
   highlight?: { blocks: Cite[] } | null;
 }) {
@@ -189,6 +194,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const blocks = useMemo(() => parse?.result.chunks.flatMap((c) => c.blocks) ?? [], [parse]);
   // None in extract and split mode: no outlines, selection or block keys on the pages.
   const plain = extract || splitting;
+  const feature = extract ? "extract" : splitting ? "split" : "parse";
   const visible = useMemo(
     () => (plain ? [] : blocks.filter((b) => !hiddenTypes.has(b.type) && (!lowOnly || b.confidence === "low"))),
     [blocks, hiddenTypes, lowOnly, plain],
@@ -323,7 +329,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
         ...(current && canSplit ? [{ label: "Run split", onSelect: () => router.push(`/split?document=${encodeURIComponent(doc.id)}`) }] : []),
         ...(jobId ? [{ label: "Analysis", onSelect: () => setAnalyzing(true) }] : []),
       ];
-  const onDelete = canDelete && (!pinned || process) ? () => setDeleting(true) : undefined;
+  const onDelete = canDelete && (standalone || process) ? () => setDeleting(true) : undefined;
   // Job status: above both panels in the document viewer, in the right panel in the process layout.
   const notice = (
     <>
@@ -381,8 +387,8 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge px-4 py-2.5">
-        {!pinned && <Link href="/" className="text-sm text-ink-muted hover:text-ink">
-          ← Documents
+        {standalone && <Link href={`/${feature}`} className="text-sm text-ink-muted hover:text-ink">
+          ← {FEATURES[feature].label}
         </Link>}
         <h1 className="font-semibold">{doc.filename}</h1>
         {!plain && <StatusBadge status={status ?? "uploaded"} />}
@@ -401,7 +407,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
           </span>
         )}
       </div>
-      {deleting && <DeleteDialog doc={doc} onClose={() => setDeleting(false)} />}
+      {deleting && <DeleteDialog doc={doc} returnTo={`/${feature}/history`} onClose={() => setDeleting(false)} />}
       <div className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
       {downloadError && (
@@ -481,9 +487,9 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
             {extract && pinned?.extractionId ? (
               <BatchExtractionResult id={pinned.extractionId} parseResultId={pinned.parseResultId} onEvidence={setEvidence} />
             ) : extract ? (
-              <ExtractPanel key={doc.id} doc={doc} parseResultId={parse?.parse_result_id ?? null} onEvidence={setEvidence} />
+              <ExtractPanel key={doc.id} doc={doc} runId={run} parseResultId={parse?.parse_result_id ?? null} onEvidence={setEvidence} />
             ) : splitting ? (
-              <SplitRun key={doc.id} doc={doc} onPage={showPage} />
+              <SplitRun key={doc.id} doc={doc} runId={run} onPage={showPage} />
             ) : (
               parse && (
             <>

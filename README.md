@@ -274,6 +274,7 @@ erDiagram
     jobs {
         string id PK
         string kind "parse, index, extract, split"
+        string feature "what the user started"
         string status "queued to succeeded"
         timestamptz locked_until "lease, claimed with SKIP LOCKED"
         int attempts
@@ -618,6 +619,7 @@ backend/lexer_studio/
   extract/      schema compiler, context, model calls, value checks, lists
   notebooks/    notebooks: files, tags and filters, search, chat, removal
   split/        finding the documents inside one PDF: page questions, whole-file outline, scores, the split job
+  history/      what was run in each feature, and the pages parsed and extracted
   gpu/          Modal apps (parse service, model server, vision parser, Split's model server), clients and the supervisor
 backend/tools/  benchmarks and eval harnesses (eval_search, eval_ask, eval_extract, eval_split, table_bench, label_bench, bench)
 backend/tests/  pytest suite with generated PDF fixtures and golden sets

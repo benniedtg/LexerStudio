@@ -152,7 +152,7 @@ def _start_next(session: Session, process: Process) -> None:
             job = jobs.enqueue_parse(
                 session, doc, enhance=EnhanceConfig.model_validate(process.settings["enhance"]),
                 parsing=ParseConfig.model_validate(parsing) if parsing else None,
-                retrieval=RetrievalConfig.model_validate(retrieval) if retrieval else None,
+                retrieval=RetrievalConfig.model_validate(retrieval) if retrieval else None, batch=process.kind,
             )
             session.flush()
             item.parse_job_id = job.id

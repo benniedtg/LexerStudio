@@ -4,9 +4,13 @@ import { useEffect, useState } from "react";
 
 import { deleteDocument } from "@/lib/api";
 
-/** Confirms a permanent deletion, then returns to the document list. Cleanup progress is an operator concern:
+/** Confirms a permanent deletion, then opens `returnTo`. Cleanup progress is an operator concern:
  *  the API serves it as JSON (GET /v1/deletions/{id}), Studio doesn't show it. */
-export function DeleteDialog({ doc, onClose }: { doc: { id: string; filename: string }; onClose: () => void }) {
+export function DeleteDialog({ doc, returnTo, onClose }: {
+  doc: { id: string; filename: string };
+  returnTo: string;
+  onClose: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +27,7 @@ export function DeleteDialog({ doc, onClose }: { doc: { id: string; filename: st
       await deleteDocument(doc.id);
       // A full page load, not a client-side push: the router keeps previous pages mounted (hidden) for Back,
       // which would keep the deleted document's content in memory. replace() also drops it from history.
-      window.location.replace("/");
+      window.location.replace(returnTo);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -40,8 +44,8 @@ export function DeleteDialog({ doc, onClose }: { doc: { id: string; filename: st
           Delete permanently?
         </h2>
         <p className="mt-2 text-sm text-ink-muted">
-          Are you sure you want to delete <span className="break-all font-medium text-ink">{doc.filename}</span>? This
-          cannot be undone. The document becomes unavailable immediately.
+          Are you sure you want to delete <span className="break-all font-medium text-ink">{doc.filename}</span>? The file
+          goes with every parse, extraction and split made from it, at once. This cannot be undone.
         </p>
         {error && <p className="mt-3 rounded-lg bg-red-400/15 px-3 py-2 text-sm text-red-300">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">

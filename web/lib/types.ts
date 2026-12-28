@@ -195,9 +195,38 @@ export interface DocumentInfo {
   parsing: ParseConfig;
 }
 
-/** A document as GET /v1/documents lists it. */
-export interface ListedDocument extends DocumentInfo {
-  last_process: "parse" | "extract" | "split"; // what the document was last run through
+// --- History and page counts: mirrors backend/lexer_studio/history/views.py.
+
+export type Feature = "parse" | "extract" | "split";
+
+/** One run of a feature. A file waiting for its turn in a batch is one too, with no job yet. */
+export interface Run {
+  id: string;
+  job_id: string | null;
+  document_id: string;
+  filename: string;
+  pages: number | null;
+  mode: ParseMode | null; // a parse's
+  status: JobStatus;
+  stage: Job["stage"];
+  eta_s: number | null;
+  error: { code: string; message: string } | null;
+  created_at: string;
+  finished_at: string | null;
+  expires_at: string | null; // null until the document's first parse is done, or when it is `kept`
+  kept: boolean; // it stays until someone deletes it
+  result_id: string | null; // the parse result, extraction or split
+  latest: boolean; // false for a parse result that a later parse of the document replaced
+}
+
+export interface PageCount {
+  pages: number; // this month's
+  days: { day: string; pages: number }[]; // from the 1st up to today
+}
+
+export interface PageCounts {
+  parsed: PageCount;
+  extracted: PageCount;
 }
 
 // --- Split (M6): mirrors backend/lexer_studio/split/views.py.
@@ -236,6 +265,7 @@ export interface SplitSummary extends SplitSettings {
   status: "queued" | "running" | "succeeded" | "partial" | "failed"; // partial: some pages could not be read
   error: { code: string; message: string } | null;
   stale: boolean; // the document was parsed again since
+  model: string;
   created_at: string;
   finished_at: string | null;
 }

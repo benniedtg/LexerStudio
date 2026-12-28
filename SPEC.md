@@ -136,6 +136,17 @@ Rev 4.3 (approved 2026-12-23): Split, the documents inside one PDF.
 
 Sections updated: §1, §2, §3, §5 (M6), §7, §8 and §11. Plan: `docs/m6-plan.md`.
 
+Rev 4.4 (approved 2026-12-28): Studio's home page, sidebar and history.
+- **Home:** a greeting, one card per feature, and the pages parsed and extracted this month with a line per day.
+- **Sidebar:** Home, Parse, Extract, Notebooks and Split, on every page; it shrinks to icons. Parse moves from `/process`
+  to `/parse`, and the old address redirects.
+- **History:** Parse, Extract and Split each list their runs with status, job id, expiry, downloads and an analysis. A
+  parse that runs behind an extraction, a split or a notebook's file is in no Parse history. It replaces the list of
+  documents.
+- **Expiry:** a file that is uploaded but never started now goes too, 48 hours after its upload.
+
+Sections updated: §2, §3, §7, §8, §10 and §11. Plan: `docs/home-plan.md`.
+
 **Delivery:** milestone by milestone. Each milestone ends with a demo and a
 checklist report against its Definition of Done; the next milestone starts only
 after approval.
@@ -169,7 +180,7 @@ billing/metering, SSO, on-prem deployment.
 ## 2. Users and flows
 
 - **Developer (API):** upload → receive `job_id` → poll → fetch JSON result.
-- **Analyst (Studio):** upload → watch status → inspect blocks against the page
+- **Analyst (Studio):** pick a feature on Home → upload → watch status → inspect blocks against the page
   → (M2a) search the document and jump to the cited blocks → (M2c) ask a
   question and check the answer's quotes on the page → (rev 3.9) inspect figure summaries and re-reads → (M2b) check flagged
   handwriting against its crop → (M3+) define a schema, review values
@@ -339,8 +350,11 @@ At startup of the API, worker and janitor (or `lexer-studio apply-deletion-ledge
 anything a restore brought back is deleted again before it is served. Responses send
 `Cache-Control: no-store`. Logs carry ids only.
 
-Studio asks once ("This cannot be undone. The document becomes unavailable immediately."), then
-returns to the document list. Receipts and the activity list are operator-facing JSON
+Documents also expire: `LEXER_STUDIO_DOCUMENT_RETENTION_HOURS` (48) after their first parse finishes, or after the
+upload when nobody ever started one, the janitor requests the same deletion. A notebook's files don't expire.
+
+Studio asks once ("The file goes with every parse, extraction and split made from it, at once. This
+cannot be undone."), then returns to the feature's history. Receipts and the activity list are operator-facing JSON
 (`GET /v1/deletions`, `/v1/deletions/{id}`); Studio doesn't show them.
 
 ## 4. M1 parse pipeline
@@ -1486,6 +1500,8 @@ and scoped to the key's organization.
 | GET | `/parse_results/{id}/blocks/{block_id}/image` | rev 3.9 | org-scoped figure crop (WebP) with `Cache-Control: no-store`. `404` when the block has none |
 | DELETE | `/documents/{id}` | M1+ | permanent deletion (scope `documents:delete`); `202` receipt while in progress (repeats return the same one and retry a failed cleanup), `204` once completely deleted, `404` for unknown or other-org ids |
 | GET | `/deletions` · `/deletions/{id}` | M1+ | deletion activity and receipts: ids, status, stage, timestamps, counts; never content |
+| GET | `/history/{feature}` | rev 4.4 | `parse`, `extract` or `split`: what was run in it, newest first, cursor pagination, until its documents are deleted. Each run: `job_id`, the document's id, name and pages, `status`, `stage`, `eta_s`, `error`, times, `expires_at`, `kept` (no retention), `result_id`, and `latest` (false for a parse result that a later one replaced). A file waiting for its turn in a batch is a run without a `job_id` |
+| GET | `/page-counts` | rev 4.4 | `?tz=` (an IANA name, default UTC) → `{parsed, extracted}`, each `{pages, days: [{day, pages}]}` from the 1st of this month up to today. `422 invalid_request` for an unknown time zone |
 | GET | `/me` | M1+ | the calling key's org and scopes, and `split`: whether this deployment has a server for Split (M6) |
 | GET | `/documents/{id}/file` | M1 | original upload |
 | GET | `/jobs/{id}` | M1 | `queued · running · succeeded · partial · failed`, error and timings. While a parse is queued or running, `stage` (`queued`, `preparing`, `reading`, `tables`, `ocr`, `vlm`, `finishing`) and `eta_s` until final. Rev 3.9 adds `preliminary_parse_result_id` when the job has published a preliminary result. A running split (M6) has the stages `starting` (its server), `reading`, `deciding` and `naming`. The same fields appear in a document's `job` |
@@ -1532,6 +1548,10 @@ which correction scopes turn on by default. `{"summarize_figures": false, "corre
 - `documents.latest_parse_result_id` → `parse_results`
 - `jobs(id, org_id, document_id, kind, status, attempts, locked_until, error, created_at, started_at, budget_s, deadline_at, finished_at, stats jsonb)`
 - `parse_results(id, org_id, document_id, job_id, attempt, status, phase, storage_prefix, parse_version, created_at)`: immutable, with at most one result per phase (`preliminary` and `final`) per job. `parse_version` identifies the base parser (a copy keeps its source's). Rev 3.9 also records the settings and VLM identity used for result reuse (§5)
+- `documents.retention_hours` (null: kept until deleted) and `expires_at`, set once the first parse has finished
+- Rev 4.4: `jobs.feature` (`parse` | `extract` | `split` | `notebook`): what the user started; null for index jobs
+- Rev 4.4: `page_counts(id, org_id, work, pages, created_at)`: one row per finished parse the user started and per
+  finished extraction (`work` is `parse` or `extract`), without its failed pages. It names no document, so it outlives them
 - `documents.lifecycle` (`active` | `deleting`), `deletion_requested_at`, `providers_used`
 - `jobs.writer_host/pid/started/lock/stopped_at`: the converter process writing the attempt, its writer lock, and when it was confirmed stopped
 - `jobs.stage`, `eta_at`: what a running parse is doing and when its final result is expected (§3, estimated time left)
@@ -1616,6 +1636,7 @@ lexer-studio/
                       models, the worker's parse client, the model client, the supervisor and its state
   backend/lexer_studio/split/   M6: the request and its rules, the job, the engine (page texts, notes, questions,
                       reasoning, scores) and the response
+  backend/lexer_studio/history/   the runs of each feature and the page counts
   web/                Next.js Studio
   scripts/dev_db.sh   local Postgres cluster for development (no Docker needed)
 ```
@@ -1743,7 +1764,8 @@ Resolved in rev 4.0 (2026-12-03): M3 approved in detail (§5), as D1–D12 of `d
      scanned pages measured 7.9 s/page.
 5. **Office formats**: DOCX/PPTX/XLSX need a LibreOffice → PDF step to get page
    geometry. Post-v1 unless needed sooner.
-6. **Default data retention** for uploaded documents and results.
+6. **Default data retention** for uploaded documents and results: settled 2026-12-14 and 2026-12-28. 48 hours after the
+   first parse finishes, or after the upload when none was started. Notebook files stay until deleted.
 7. **Model server host after development**: M2a and M2c ran on a RunPod Secure Cloud RTX
    A5000 (development ran on an A40, 48 GB); from rev 3.8 the server runs on Modal, on demand. Always on, Modal
    would cost about $1,130 a month with an A10. For an always-on deployment and for medical documents, the shortlist

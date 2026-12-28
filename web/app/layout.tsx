@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Link from "next/link";
-import { Suspense } from "react";
 
-import { HeaderLinks, HeaderNav } from "@/components/HeaderNav";
+import { Sidebar } from "@/components/Sidebar";
+import { RESTORE_SIDEBAR } from "@/lib/sidebar";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -16,18 +15,14 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex h-full flex-col bg-surface text-ink">
-        <header className="relative z-10 flex h-12 shrink-0 items-center gap-3 border-b border-edge bg-panel px-4">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <span aria-hidden="true" className="rounded-md bg-accent px-1.5 py-0.5 font-mono text-xs text-on-accent">[L]</span>
-            Lexer <span className="font-normal text-ink-muted">Studio</span>
-          </Link>
-          <Suspense fallback={<HeaderLinks />}>
-            <HeaderNav />
-          </Suspense>
-        </header>
-        <div className="min-h-0 flex-1">{children}</div>
+    // The script below sets data-sidebar before React takes over, so <html> differs from what the server sent.
+    <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: RESTORE_SIDEBAR }} />
+      </head>
+      <body className="flex h-full flex-col bg-surface text-ink md:flex-row">
+        <Sidebar />
+        <div className="min-h-0 min-w-0 flex-1">{children}</div>
       </body>
     </html>
   );

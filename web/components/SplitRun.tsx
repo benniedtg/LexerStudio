@@ -12,10 +12,11 @@ const POLL_MS = 1500;
 
 const settingsOf = ({ categories, allow_uncategorized }: SplitOut): SplitSettings => ({ categories, allow_uncategorized });
 
-/** A document's newest split, beside its pages: the wait, the result, and the categories to run it again with. */
-export function SplitRun({ doc, onPage }: { doc: DocumentInfo; onPage: (page: number) => void }) {
+/** A document's split, `runId` or its newest, beside its pages: the wait, the result, and the categories to run it again
+ *  with. */
+export function SplitRun({ doc, runId, onPage }: { doc: DocumentInfo; runId?: string; onPage: (page: number) => void }) {
   const docId = doc.id;
-  const [splitId, setSplitId] = useState<string | null>(null);
+  const [splitId, setSplitId] = useState<string | null>(runId ?? null);
   const [split, setSplit] = useState<SplitOut | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<SplitSettings | null>(null); // the categories being edited; null: not editing
@@ -23,6 +24,7 @@ export function SplitRun({ doc, onPage }: { doc: DocumentInfo; onPage: (page: nu
   const [problem, setProblem] = useState<SplitProblem | null>(null);
 
   useEffect(() => {
+    if (runId) return;
     let live = true;
     newestSplit(docId).then(
       (newest) => {
@@ -35,7 +37,7 @@ export function SplitRun({ doc, onPage }: { doc: DocumentInfo; onPage: (page: nu
     return () => {
       live = false;
     };
-  }, [docId]);
+  }, [docId, runId]);
 
   // Load the split, and look again until it is done. A failed look is tried again, unless the split is gone.
   useEffect(() => {
@@ -71,6 +73,8 @@ export function SplitRun({ doc, onPage }: { doc: DocumentInfo; onPage: (page: nu
       const { split: started } = await startSplit(docId, settings);
       if (started.split_id !== splitId) setSplit(null); // the same one: its result still stands
       setSplitId(started.split_id);
+      // The address still names the split it opened: a reload should now show this one, the newest.
+      if (runId) window.history.replaceState(null, "", `/split?document=${encodeURIComponent(docId)}`);
       setDraft(null);
     } catch (e) {
       setProblem(problemOf(e));

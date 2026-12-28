@@ -6,7 +6,7 @@
    used for nothing else. Page images keep their own colours. */
 @theme static {
   --color-surface: #0e1116; /* the canvas */
-  --color-panel: #161b22; /* cards, panels, the header */
+  --color-panel: #161b22; /* cards, panels, the sidebar */
   --color-well: #0b0e13; /* recessed: inputs, code, quotes */
   --color-shade: #1d242e; /* a step lighter than a panel: buttons, chips, table headers, hovered rows */
   --color-edge: #2a323d; /* hairlines: cards, dividers, table grids */
@@ -22,6 +22,9 @@
   --radius-xl: 8px;
   --radius-2xl: 10px;
 }
+
+/* While the sidebar shows icons only (lib/sidebar.ts). */
+@custom-variant closed (:root[data-sidebar="closed"] &);
 
 @theme inline {
   --font-sans: var(--font-geist-sans);

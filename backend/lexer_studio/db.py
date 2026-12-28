@@ -73,11 +73,29 @@ _ADDED_COLUMNS = [
     ("chunk_sets", "page_model", "VARCHAR(200)"),
     ("chunk_sets", "guide", "TEXT"),
     ("documents", "user_metadata", "JSONB"),
+    ("jobs", "feature", "VARCHAR(10)"),
 ]
 # Fills a column for the rows that existed before it was added, run once in the same change: (table, column) -> SQL.
 # Every parse before parse modes was fast; a vision parse made since names its mode in its stats.
 _BACKFILLS = {
     ("jobs", "mode"): "UPDATE jobs SET mode = COALESCE(stats->'processing'->>'mode', 'fast') WHERE kind = 'parse'",
+    # As jobs.enqueue_parse decides it: a notebook's file, a batch, an extraction or split made before the first parse.
+    ("jobs", "feature"): """
+        UPDATE jobs j SET feature = CASE
+            WHEN j.kind <> 'parse' THEN j.kind
+            WHEN EXISTS (SELECT 1 FROM documents d WHERE d.id = j.document_id AND d.notebook_id IS NOT NULL) THEN 'notebook'
+            ELSE COALESCE(
+                (SELECT p.kind FROM process_items i JOIN processes p ON p.id = i.process_id
+                 WHERE i.document_id = j.document_id
+                   AND (i.parse_job_id = j.id OR i.retried_job_ids @> to_jsonb(j.id::text)) LIMIT 1),
+                (SELECT w.kind FROM jobs w
+                 WHERE w.document_id = j.document_id AND w.kind IN ('extract', 'split') AND w.created_at < j.created_at
+                   AND NOT EXISTS (SELECT 1 FROM jobs e WHERE e.document_id = j.document_id AND e.kind = 'parse'
+                                   AND e.created_at < j.created_at)
+                 ORDER BY w.created_at LIMIT 1),
+                'parse')
+            END
+        WHERE j.kind IN ('parse', 'extract', 'split')""",
 }
 # Constraints dropped since their table was created: (table, name). An attempt now publishes a preliminary and
 # a final result, which share the attempt's job and storage prefix. A chunk set's identity now includes its chunker
@@ -332,6 +350,9 @@ class Job(Base):
     # queued | running | succeeded | partial | failed | canceled
     status: Mapped[str] = mapped_column(String(20), default="queued")
     mode: Mapped[str | None] = mapped_column(String(10))  # parse jobs: fast | vision, as queued; None for other kinds
+    # What the user started: parse | extract | split | notebook. The parse behind an extraction has "extract", so it is
+    # in no Parse history and no count of pages parsed (history/). None for index jobs.
+    feature: Mapped[str | None] = mapped_column(String(10))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(String(40))
@@ -354,6 +375,20 @@ class Job(Base):
     # While it runs: what it is doing (preparing, reading, tables, ocr, finishing) and when it should be done (eta.py).
     stage: Mapped[str | None] = mapped_column(String(20))
     eta_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PageCount(Base):
+    """The pages one finished job parsed or extracted (history/page_counts.py). It outlives the document, so it names no
+    file and no document."""
+
+    __tablename__ = "page_counts"
+    __table_args__ = (Index("ix_page_counts_org_created", "org_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"))
+    work: Mapped[str] = mapped_column(String(10))  # parse | extract
+    pages: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ParseResult(Base):

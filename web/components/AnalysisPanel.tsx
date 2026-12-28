@@ -3,9 +3,10 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { StatusBadge } from "@/components/StatusBadge";
-import { api, isActive, jobProgress } from "@/lib/api";
+import { api, getExtraction, getJob, getParseResult, getSplit, isActive, jobProgress, stageLabel } from "@/lib/api";
 import { pageRanges, STEP_NAMES } from "@/lib/passes";
-import type { DocumentInfo, Job, ParseResponse } from "@/lib/types";
+import { pagesOf } from "@/lib/split";
+import type { DocumentInfo, Feature, FieldStatus, Job, ParseResponse, Run } from "@/lib/types";
 
 type Entry = { level: "ok" | "warning" | "error"; text: string };
 
@@ -66,8 +67,7 @@ function log(job: Job, parse: ParseResponse | null): Entry[] {
   return entries;
 }
 
-/** The "Analysis" side panel: one parse job's status, times, settings and log. Beside the document, or over its
- *  right edge when the window is too narrow for both. */
+/** The "Analysis" side panel: one parse job's status, times, settings and log. */
 export function AnalysisPanel({ doc, jobId, parse, onClose }: {
   doc: DocumentInfo;
   jobId: string;
@@ -94,6 +94,108 @@ export function AnalysisPanel({ doc, jobId, parse, onClose }: {
   const job = latest ?? other;
 
   return (
+    <Panel filename={doc.filename} onClose={onClose}>
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      {!job && !error && <p className="text-ink-muted">Loading…</p>}
+      {job && <Details doc={doc} job={job} parse={parse?.job_id === job.id ? parse : null} isLatest={isLatest} />}
+    </Panel>
+  );
+}
+
+type Fact = [name: string, value: ReactNode];
+type Loaded = { job: Job; doc?: DocumentInfo; parse?: ParseResponse | null; result: Fact[]; model?: string };
+
+/** What the panel shows of a run, read once its job is known. A result is read only when the job is done. */
+async function load(feature: Feature, documentId: string, jobId: string, resultId: string | null): Promise<Loaded> {
+  if (feature === "parse") {
+    const [job, doc, parse] = await Promise.all([
+      getJob(jobId), api<DocumentInfo>(`/documents/${documentId}`), resultId ? getParseResult(resultId) : null,
+    ]);
+    return { job, doc, parse, result: [] };
+  }
+  if (feature === "extract") {
+    const [job, out] = await Promise.all([getJob(jobId), resultId ? getExtraction(resultId) : null]);
+    const fields = out?.fields ? Object.values(out.fields) : null;
+    const count = (status: FieldStatus) => fields?.filter((f) => f.status === status).length ?? 0;
+    const result: Fact[] = fields
+      ? [
+          ["Fields found", `${count("verified")} of ${fields.length}`],
+          ["Missing", count("not_found")],
+          ["Doubtful", count("unverified")],
+          ...(count("error") ? [["Not read", count("error")] as Fact] : []),
+        ]
+      : [];
+    return { job, result, model: out?.model };
+  }
+  const [job, out] = await Promise.all([getJob(jobId), resultId ? getSplit(resultId) : null]);
+  const pages = pagesOf(out?.segments ?? []);
+  const result: Fact[] = out?.segments
+    ? [
+        ["Documents found", out.segments.length],
+        ["Pages", pages.length],
+        ["Low confidence", `${pages.filter((p) => p.confidence === "low").length} pages`],
+      ]
+    : [];
+  return { job, result, model: out?.model };
+}
+
+/** The same panel for one run of a feature's history. */
+export function RunAnalysis({ feature, run, onClose }: { feature: Feature; run: Run; onClose: () => void }) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { document_id: documentId, job_id: jobId, status, stage, eta_s: etaS } = run;
+  const resultId = isActive(status) ? null : run.result_id;
+  // Read again when the history sees the run move on.
+  useEffect(() => {
+    if (jobId === null) return;
+    let ignore = false;
+    load(feature, documentId, jobId, resultId).then(
+      (l) => !ignore && setLoaded(l),
+      (e) => !ignore && setError(e instanceof Error ? e.message : String(e)),
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [feature, documentId, jobId, resultId, status, stage, etaS]);
+
+  if (loaded?.doc) return <AnalysisPanel doc={loaded.doc} jobId={loaded.job.id} parse={loaded.parse ?? null} onClose={onClose} />;
+  const job = loaded?.job;
+  return (
+    <Panel filename={run.filename} onClose={onClose}>
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      {jobId !== null && !job && !error && <p className="text-ink-muted">Loading…</p>}
+      {jobId === null && (
+        <Section title="Job">
+          <Row name="Status"><StatusBadge status={status} /></Row>
+          {isActive(status) && (
+            <Row name="Now">{status === "queued" ? "Waiting for its turn in the batch" : `Reading the document first${stage ? `: ${stageLabel(stage, etaS)}` : ""}`}</Row>
+          )}
+          <Row name="Created">{new Date(run.created_at).toLocaleString()}</Row>
+          {run.error && <Row name="Error"><span className="text-red-300">{run.error.message} ({run.error.code})</span></Row>}
+        </Section>
+      )}
+      {job && loaded && (
+        <>
+          <Section title="Job">
+            <Row name="Status"><StatusBadge status={job.status} /></Row>
+            {isActive(status) && stage && <Row name="Now">{stageLabel(stage, etaS)}</Row>}
+            <JobId id={job.id} />
+          </Section>
+          {loaded.result.length > 0 && (
+            <Section title="Result">{loaded.result.map(([name, value]) => <Row key={name} name={name}>{value}</Row>)}</Section>
+          )}
+          <Timing job={job} />
+          {loaded.model && <Section title="Settings"><Row name="Model">{loaded.model.split("@")[0]}</Row></Section>}
+          <Log job={job} entries={log(job, null)} />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** Beside the page's content, or over its right edge when the window is too narrow for both. */
+function Panel({ filename, onClose, children }: { filename: string; onClose: () => void; children: ReactNode }) {
+  return (
     <aside
       aria-labelledby="analysis-title"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
@@ -102,16 +204,14 @@ export function AnalysisPanel({ doc, jobId, parse, onClose }: {
       <div className="flex shrink-0 items-start gap-3 border-b border-edge px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 id="analysis-title" className="font-semibold">Analysis</h2>
-          <p className="break-all text-xs text-ink-muted">{doc.filename}</p>
+          <p className="break-all text-xs text-ink-muted">{filename}</p>
         </div>
         <button type="button" autoFocus onClick={onClose} className="rounded-xl px-3 py-1.5 text-sm font-medium btn">
           Close
         </button>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 text-sm">
-        {error && <p role="alert" className="text-red-300">{error}</p>}
-        {!job && !error && <p className="text-ink-muted">Loading…</p>}
-        {job && <Details doc={doc} job={job} parse={parse?.job_id === job.id ? parse : null} isLatest={isLatest} />}
+        {children}
       </div>
     </aside>
   );
@@ -122,8 +222,6 @@ function Details({ doc, job, parse, isLatest }: { doc: DocumentInfo; job: Job; p
   const mode = parse?.processing?.mode ?? job.mode;
   const reader = parse?.processing?.passes?.find((p) => p.model)?.model?.split("@")[0];
   const reused = !!job.stats?.reused_from;
-  const entries = log(job, parse);
-  const problems = entries.filter((e) => e.level !== "ok").length;
   const { retrieval } = doc;
   return (
     <>
@@ -132,9 +230,7 @@ function Details({ doc, job, parse, isLatest }: { doc: DocumentInfo; job: Job; p
           <StatusBadge status={job.status} />
         </Row>
         {active && <Row name="Now">{jobProgress(job)}</Row>}
-        <Row name="Job ID">
-          <span className="select-all break-all font-mono text-xs">{job.id}</span>
-        </Row>
+        <JobId id={job.id} />
         {job.stats && (
           <>
             <Row name="Pages">{job.stats.pages}</Row>
@@ -145,14 +241,7 @@ function Details({ doc, job, parse, isLatest }: { doc: DocumentInfo; job: Job; p
           </>
         )}
       </Section>
-      <Section title="Timing">
-        <Row name="Created">{new Date(job.created_at).toLocaleString()}</Row>
-        {job.started_at && <Row name="Waited in queue">{seconds(between(job.created_at, job.started_at))}</Row>}
-        {!reused && steps(parse).map(([name, time]) => <Row key={name} name={name}>{time}</Row>)}
-        {job.started_at && job.finished_at && (
-          <Row name="Total, start to finish">{seconds(between(job.started_at, job.finished_at))}</Row>
-        )}
-      </Section>
+      <Timing job={job}>{!reused && steps(parse).map(([name, time]) => <Row key={name} name={name}>{time}</Row>)}</Timing>
       <Section title="Settings">
         <Row name="Parse mode">
           {mode === "vision" ? "Vision" : "Fast"}
@@ -168,19 +257,50 @@ function Details({ doc, job, parse, isLatest }: { doc: DocumentInfo; job: Job; p
           </>
         )}
       </Section>
-      <section>
-        <h3 className="mb-2 text-xs font-semibold text-ink-muted">Log</h3>
-        <ul className="space-y-1.5">
-          {entries.map((e, i) => (
-            <li key={i} className={e.level === "error" ? "text-red-300" : e.level === "warning" ? "text-warn" : "text-ink"}>
-              {e.level !== "ok" && <span className="font-medium">{e.level === "error" ? "Error" : "Warning"}: </span>}
-              <span className="wrap-anywhere">{e.text}</span>
-            </li>
-          ))}
-          {problems === 0 && <li className="text-ink-muted">{active ? "No errors or warnings so far." : "No errors or warnings."}</li>}
-        </ul>
-      </section>
+      <Log job={job} entries={log(job, parse)} />
     </>
+  );
+}
+
+function JobId({ id }: { id: string }) {
+  return (
+    <Row name="Job ID">
+      <span className="select-all break-all font-mono text-xs">{id}</span>
+    </Row>
+  );
+}
+
+/** `children`: the times of the steps in between. */
+function Timing({ job, children }: { job: Job; children?: ReactNode }) {
+  return (
+    <Section title="Timing">
+      <Row name="Created">{new Date(job.created_at).toLocaleString()}</Row>
+      {job.started_at && <Row name="Waited in queue">{seconds(between(job.created_at, job.started_at))}</Row>}
+      {children}
+      {job.started_at && job.finished_at && (
+        <Row name="Total, start to finish">{seconds(between(job.started_at, job.finished_at))}</Row>
+      )}
+    </Section>
+  );
+}
+
+function Log({ job, entries }: { job: Job; entries: Entry[] }) {
+  const problems = entries.filter((e) => e.level !== "ok").length;
+  return (
+    <section>
+      <h3 className="mb-2 text-xs font-semibold text-ink-muted">Log</h3>
+      <ul className="space-y-1.5">
+        {entries.map((e, i) => (
+          <li key={i} className={e.level === "error" ? "text-red-300" : e.level === "warning" ? "text-warn" : "text-ink"}>
+            {e.level !== "ok" && <span className="font-medium">{e.level === "error" ? "Error" : "Warning"}: </span>}
+            <span className="wrap-anywhere">{e.text}</span>
+          </li>
+        ))}
+        {problems === 0 && (
+          <li className="text-ink-muted">{isActive(job.status) ? "No errors or warnings so far." : "No errors or warnings."}</li>
+        )}
+      </ul>
+    </section>
   );
 }
 

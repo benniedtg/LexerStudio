@@ -11,6 +11,7 @@ from lexer_studio.config import settings
 from lexer_studio.db import Document, Extraction, Job, ParseResult, ProcessItem, new_id
 from lexer_studio.errors import ErrorCode
 from lexer_studio.gpu import model_server
+from lexer_studio.history.page_counts import PageCounts
 from lexer_studio.procs import writer_alive
 from lexer_studio.schema import EnhanceConfig, ParseConfig, RetrievalConfig
 from lexer_studio.vlmparse import warm
@@ -32,18 +33,23 @@ class ClaimedJob:
     budget_s: float | None = None  # the job's processing budget, once an earlier attempt established it
 
 
-def enqueue(session: Session, org_id: str, document_id: str, kind: str = "parse", mode: str | None = None) -> Job:
-    """Add a job to the session; the caller commits, so enqueue is atomic with its document."""
+def enqueue(
+    session: Session, org_id: str, document_id: str, kind: str = "parse", mode: str | None = None,
+    feature: str | None = None,
+) -> Job:
+    """Add a job to the session; the caller commits, so enqueue is atomic with its document. `feature`: what the user
+    started, when it is not the job's own kind."""
     job = Job(id=new_id("job"), org_id=org_id, document_id=document_id, kind=kind, status="queued", attempts=0,
-              mode=mode)
+              mode=mode, feature=feature or (None if kind == "index" else kind))
     session.add(job)
     return job
 
 
 def enqueue_parse(
     session: Session, doc: Document, *, enhance: EnhanceConfig | None = None, retrieval: RetrievalConfig | None = None,
-    parsing: ParseConfig | None = None,
+    parsing: ParseConfig | None = None, batch: str | None = None,
 ) -> Job:
+    """Queue a parse with the document's settings, changed where given. `batch`: the kind of the batch it is part of."""
     if retrieval is not None:
         doc.retrieval = retrieval.model_dump()
     if enhance is not None:
@@ -55,7 +61,22 @@ def enqueue_parse(
         warm.start()  # a cold model server takes minutes: start it while the job waits
     # The job keeps the mode it was queued with (the document's setting can change later), for monitoring. The
     # worker reads the document's, which cannot change while the job is queued or running (409 already_running).
-    return enqueue(session, doc.org_id, doc.id, mode=mode)
+    return enqueue(session, doc.org_id, doc.id, mode=mode, feature=_parsed_for(session, doc, batch))
+
+
+def _parsed_for(session: Session, doc: Document, batch: str | None) -> str:
+    """The feature a parse belongs to: its notebook, its batch's kind, the extraction or split that waits for the
+    document's first parse, or else Parse itself."""
+    if doc.notebook_id is not None:
+        return "notebook"
+    if batch is not None:
+        return batch
+    if doc.latest_parse_result_id is not None:
+        return "parse"
+    return session.scalar(
+        select(Job.kind).where(Job.document_id == doc.id, Job.kind.in_(READS_A_PARSE), Job.status == "queued")
+        .order_by(Job.created_at).limit(1)
+    ) or "parse"
 
 
 def writer_may_be_running(job: Job) -> bool:
@@ -277,6 +298,9 @@ def finish(
         session.rollback()
         return False
     session.add_all(rows)
+    if job.kind == "extract" and status in ("succeeded", "partial"):
+        pages = session.scalar(select(Document.page_count).where(Document.id == job.document_id))
+        PageCounts(session, job.org_id).add("extract", pages or 0)
     session.commit()
     return True
 
@@ -355,11 +379,13 @@ def publish(session: Session, job: ClaimedJob, result: ParseResult, *, page_coun
         .where(_owned(job))
         .values(status=result.status, stats=stats, locked_until=None, finished_at=func.now(),
                 error_code=None, error_message=None)
-        .returning(Job.id)
+        .returning(Job.feature)
     ).first()
     if row is None:
         session.rollback()
         return False
+    if row.feature == "parse":
+        PageCounts(session, job.org_id).add("parse", page_count - len(stats.get("failed_pages") or ()))
     session.add(result)
     session.flush()
     session.execute(

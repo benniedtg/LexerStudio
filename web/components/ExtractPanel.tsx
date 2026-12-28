@@ -125,10 +125,13 @@ type RunError =
 /** The editor and its checks, the run, the wait, and the document's earlier runs. */
 export function ExtractPanel({
   doc,
+  runId,
   parseResultId,
   onEvidence,
 }: {
   doc: DocumentInfo;
+  /** The run to open first; without it, the newest. */
+  runId?: string;
   /** The parse result the viewer shows: evidence is drawn only when a run read this one. */
   parseResultId: string | null;
   /** Boxes to highlight on the page images for the selected field, or null for none. */
@@ -288,21 +291,22 @@ export function ExtractPanel({
     };
   }, [watchedId, watchedJobId, show, refreshRuns]);
 
-  // On open: a document with runs shows its newest one under Results; one without starts at Configuration.
+  // On open: a document with runs shows the one asked for, or its newest, under Results; one without starts at
+  // Configuration.
   useEffect(() => {
     if (!loaded || opened.current) return;
     opened.current = true;
-    const newest = runs[0];
-    if (!newest) return;
+    const first = runs.find((r) => r.extraction_id === runId) ?? runs[0];
+    if (!first) return;
     setTimeout(() => {
       setTab("results");
-      if (isDone(newest.status)) show(newest.extraction_id);
+      if (isDone(first.status)) show(first.extraction_id);
       else {
-        setSelectedId(newest.extraction_id);
-        setWatched(watchOf(newest));
+        setSelectedId(first.extraction_id);
+        setWatched(watchOf(first));
       }
     }, 0);
-  }, [loaded, runs, show]);
+  }, [loaded, runs, runId, show]);
 
   const select = (id: string) => {
     const summary = runs.find((r) => r.extraction_id === id);
@@ -329,6 +333,8 @@ export function ExtractPanel({
     try {
       const out = await startExtract(docId, schemaText, instructions);
       opened.current = true;
+      // The address still names the run it opened: a reload should now show this one, the newest.
+      if (runId) window.history.replaceState(null, "", `/extract?document=${encodeURIComponent(docId)}`);
       setTab("results");
       setRunNote({ reused: out.reused, warnings: out.warnings });
       setOrigin((o) => ({ ...o, [out.extraction.extraction_id]: out.reused ? "reused" : "new" }));

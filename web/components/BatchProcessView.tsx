@@ -100,7 +100,9 @@ export function BatchProcessView({ id }: { id: string }) {
   return (
     <div className="flex h-full flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge px-4 py-2.5">
-        <Link href="/" className="text-sm text-ink-muted hover:text-ink">← Documents</Link>
+        {batch && (
+          <Link href={`/${batch.kind}`} className="text-sm text-ink-muted hover:text-ink">← {extract ? "Extract" : "Parse"}</Link>
+        )}
         <h1 className="font-semibold">{batch ? (extract ? "Extract batch" : "Parse batch") : "Batch"}</h1>
         {batch && (
           <>

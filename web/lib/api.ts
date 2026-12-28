@@ -7,9 +7,12 @@ import type {
   ExtractionList,
   ExtractionOut,
   ExtractOut,
+  Feature,
   Job,
   JobResult,
+  PageCounts,
   ParseMode,
+  ParseResponse,
   Conversation,
   ConversationDetail,
   ModelServer,
@@ -20,6 +23,7 @@ import type {
   NotebookSearchOut,
   PostedMessage,
   RetrievalConfig,
+  Run,
   SchemaIssue,
   SearchOut,
   SplitOut,
@@ -64,9 +68,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export const pageImageUrl = (docId: string, page: number) => `/api/v1/documents/${docId}/pages/${page}/image`;
 /** Files of one published parse result: they never change, whatever later parses do. */
 export const resultPageImageUrl = (resultId: string, page: number) => `/api/v1/parse_results/${resultId}/pages/${page}/image`;
+
+export const getParseResult = (id: string) => api<ParseResponse>(`/parse_results/${id}`);
 
 /** A parse job and what it read, page by page: the JSON tab and its download. */
 export const getJobResult = (jobId: string) => api<JobResult>(`/jobs/${jobId}/result`);
@@ -219,6 +224,22 @@ export const etaLabel = (seconds: number) => `about ${Math.max(1, Math.round(sec
 
 export const DEFAULT_RETRIEVAL: RetrievalConfig = { enabled: false, chunking: { mode: "variable", size: 1000 }, table_summaries: false };
 export const CHUNK_SIZE = { min: 200, max: 8000, step: 50 };
+
+/** The newest `size` runs of a feature, and whether there are more. The API gives at most 200 at a time. */
+export async function listRuns(feature: Feature, size: number): Promise<{ runs: Run[]; more: boolean }> {
+  const runs: Run[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: String(Math.min(200, size - runs.length)), ...(cursor ? { cursor } : {}) });
+    const page: { runs: Run[]; next_cursor: string | null } = await api(`/history/${feature}?${query}`);
+    runs.push(...page.runs);
+    cursor = page.next_cursor;
+  } while (cursor && runs.length < size);
+  return { runs, more: cursor !== null };
+}
+
+/** The pages parsed and extracted this month, where `timeZone` decides when a day begins. */
+export const getPageCounts = (timeZone: string) => api<PageCounts>(`/page-counts?${new URLSearchParams({ tz: timeZone })}`);
 
 export const SCOPE_DELETE = "documents:delete";
 export const getMe = () => api<{ org_id: string; scopes: string[]; split: boolean }>("/me");
