@@ -1,5 +1,7 @@
 import { ApiError } from "@/lib/api";
-import type { SplitOut, SplitPage, SplitSegment, SplitSettings } from "@/lib/types";
+import type { SplitCategory, SplitOut, SplitPage, SplitSegment, SplitSettings } from "@/lib/types";
+
+import templates from "./split-templates.json";
 
 export const UNCATEGORIZED = "uncategorized";
 
@@ -14,6 +16,31 @@ export const NEW_SPLIT: SplitSettings = { categories: [{ name: "", description: 
 /** Every category has a name and a description. */
 export const isComplete = ({ categories }: SplitSettings) =>
   categories.length > 0 && categories.every((c) => c.name.trim() !== "" && c.description.trim() !== "");
+
+/** Ready-made categories to start from (backend/tests/test_split_templates.py checks them against the API's rules). */
+export type SplitTemplate = { id: string; name: string; description: string; categories: SplitCategory[] };
+
+export const SPLIT_TEMPLATES: SplitTemplate[] = templates;
+
+/** The categories as the JSON view shows them: the list the API takes. */
+export const categoriesText = (categories: SplitCategory[]) =>
+  JSON.stringify(categories.map(({ name, description }) => ({ name, description })), null, 2);
+
+/** The categories in the JSON view's text, or what is wrong with it. Limits are left to the server, as in the table. */
+export function readCategories(text: string): SplitCategory[] | string {
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch (e) {
+    return `This is not valid JSON: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (!Array.isArray(list)) return "Write a list: [ { \"name\": …, \"description\": … }, … ]";
+  const wrong = list.findIndex(
+    (c) => typeof c?.name !== "string" || typeof c.description !== "string" || Object.keys(c).length !== 2,
+  );
+  if (wrong >= 0) return `Category ${wrong + 1} must have a "name" and a "description", both text, and nothing else.`;
+  return list;
+}
 
 /** Why a split was refused. An issue's path is a JSON pointer into the request, like `/categories/1/name`. */
 export type SplitProblem = { message: string; issues: { path: string; message: string }[] };

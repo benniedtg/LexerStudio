@@ -8,7 +8,7 @@ import pytest
 from lexer_studio.extract.schema import MAX_LEAF_FIELDS, SchemaError, compile_schema
 
 TEMPLATES = json.loads((Path(__file__).resolve().parents[2] / "web" / "lib" / "extract-templates.json").read_text())
-CATEGORIES = {"Finance & Accounting", "Legal", "Insurance", "Healthcare"}
+CATEGORIES = {"Finance & Accounting", "Shipping & Trade", "Receipts & Expenses", "Legal", "Insurance", "Healthcare"}
 
 # Same JSON as MANUAL_SCHEMA_TEXT in web/lib/extractTemplates.ts.
 MANUAL_SKELETON = {

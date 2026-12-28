@@ -1,0 +1,184 @@
+[
+  {
+    "id": "shipping_trade",
+    "name": "Shipping & trade",
+    "description": "A shipment's papers, from the order to the bank",
+    "categories": [
+      {
+        "name": "Commercial invoice",
+        "description": "The seller's invoice for the goods, commercial or pro forma, with quantities, prices and the total value."
+      },
+      {
+        "name": "Packing list",
+        "description": "The shipper's list of what each package holds, with quantities, marks, weights or sizes, and no prices."
+      },
+      {
+        "name": "Bill of lading",
+        "description": "The carrier's document for goods sent by ship, truck or rail, naming the shipper, the consignee and the route, with its copies and the terms on its back."
+      },
+      {
+        "name": "Air waybill",
+        "description": "The airline's or forwarder's document for goods sent by air, with an air waybill number and the airports of departure and destination."
+      },
+      {
+        "name": "Certificate of origin",
+        "description": "A certificate stating the country the goods were made in, often stamped by a chamber of commerce or customs."
+      },
+      {
+        "name": "Purchase order",
+        "description": "The buyer's order for the goods, with the quantities, prices or delivery terms."
+      },
+      {
+        "name": "Letter of credit",
+        "description": "A bank's document that promises payment once the listed trade documents are presented."
+      }
+    ]
+  },
+  {
+    "id": "legal",
+    "name": "Legal",
+    "description": "Contracts, court filings and letters of one matter",
+    "categories": [
+      {
+        "name": "Contract",
+        "description": "An agreement between two or more parties, with its terms, signatures, schedules and exhibits."
+      },
+      {
+        "name": "Complaint",
+        "description": "The filing that starts a lawsuit and states the claims."
+      },
+      {
+        "name": "Motion",
+        "description": "A request to a court for a ruling, or a memorandum that supports or opposes one."
+      },
+      {
+        "name": "Court order",
+        "description": "An order, judgment or opinion issued by a court."
+      },
+      {
+        "name": "Affidavit",
+        "description": "A standalone sworn statement, signed before a notary or under penalty of perjury."
+      },
+      {
+        "name": "Correspondence",
+        "description": "A letter or an email about the matter."
+      }
+    ]
+  },
+  {
+    "id": "insurance",
+    "name": "Insurance",
+    "description": "A claim file: the policy, the loss and the damage",
+    "categories": [
+      {
+        "name": "Insurance policy",
+        "description": "A policy or its declarations page, listing what is insured, the coverages, limits and premiums."
+      },
+      {
+        "name": "Claim form",
+        "description": "The form that reports a loss to the insurer, with the policy number, the date and what happened."
+      },
+      {
+        "name": "Police report",
+        "description": "An official report of an accident, a crash, a theft or a fire by the police or a fire department."
+      },
+      {
+        "name": "Repair estimate",
+        "description": "A garage's or contractor's estimate or invoice for repairing the damage, with parts and labor."
+      },
+      {
+        "name": "Medical records release",
+        "description": "A signed or blank form that allows a provider to disclose someone's medical records."
+      },
+      {
+        "name": "Correspondence",
+        "description": "A letter or an email about the claim."
+      }
+    ]
+  },
+  {
+    "id": "healthcare",
+    "name": "Healthcare",
+    "description": "A patient's file",
+    "categories": [
+      {
+        "name": "Patient intake form",
+        "description": "A form the patient fills in before a visit, with personal details, insurance and medical history."
+      },
+      {
+        "name": "Lab report",
+        "description": "A laboratory's test results, with values, units and reference ranges."
+      },
+      {
+        "name": "Referral",
+        "description": "A letter or form that sends the patient to another doctor or service, with the reason."
+      },
+      {
+        "name": "Prescription",
+        "description": "A prescriber's order for a medicine, with the dose and how to take it."
+      },
+      {
+        "name": "Medical bill",
+        "description": "A provider's bill or statement for care, with the services, the charges and the amount owed."
+      },
+      {
+        "name": "Consent form",
+        "description": "A form in which the patient agrees to a treatment, a procedure or the use of their information."
+      }
+    ]
+  },
+  {
+    "id": "finance_tax",
+    "name": "Finance & tax",
+    "description": "Papers for bookkeeping, a loan or a tax return",
+    "categories": [
+      {
+        "name": "Bank statement",
+        "description": "A bank's list of an account's transactions over a period, with opening and closing balances."
+      },
+      {
+        "name": "Invoice",
+        "description": "A supplier's bill for goods or services, with the amount due."
+      },
+      {
+        "name": "Tax form",
+        "description": "A form filed with or issued by a tax authority, or a yearly statement of income and tax withheld."
+      },
+      {
+        "name": "Financial statement",
+        "description": "A balance sheet, an income statement or a cash flow statement, with its notes."
+      },
+      {
+        "name": "Payslip",
+        "description": "An employer's statement of one employee's pay for a period, with deductions and net pay."
+      }
+    ]
+  },
+  {
+    "id": "receipts_expenses",
+    "name": "Receipts & expenses",
+    "description": "A trip's receipts and the claim they belong to",
+    "categories": [
+      {
+        "name": "Hotel bill",
+        "description": "A hotel's folio, receipt or invoice for a stay, with room charges and taxes."
+      },
+      {
+        "name": "Meal receipt",
+        "description": "A restaurant, cafe or takeout receipt for food or drinks."
+      },
+      {
+        "name": "Transport receipt",
+        "description": "A ticket or receipt for a flight, train, bus, taxi or ferry, or for fuel or parking."
+      },
+      {
+        "name": "Booking confirmation",
+        "description": "A confirmation or itinerary for a trip or a stay that is reserved, including attached billing details."
+      },
+      {
+        "name": "Expense claim",
+        "description": "A form that lists one person's costs and asks for them to be paid back."
+      }
+    ]
+  }
+]

@@ -10,7 +10,7 @@ export interface ExtractTemplate {
 
 export const EXTRACT_TEMPLATES: ExtractTemplate[] = templates as ExtractTemplate[];
 
-export const TEMPLATE_CATEGORIES = ["Finance & Accounting", "Legal", "Insurance", "Healthcare"];
+export const TEMPLATE_CATEGORIES = ["Finance & Accounting", "Shipping & Trade", "Receipts & Expenses", "Legal", "Insurance", "Healthcare"];
 
 // A one-field skeleton. The empty property name is deliberate: the server reports it until the user names the field.
 export const MANUAL_SCHEMA_TEXT = `{

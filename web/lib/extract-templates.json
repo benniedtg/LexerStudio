@@ -338,7 +338,7 @@
   },
   {
     "id": "receipt",
-    "category": "Finance & Accounting",
+    "category": "Receipts & Expenses",
     "name": "Receipt",
     "description": "Proof of a completed purchase from a store, restaurant or online merchant",
     "schema": {
@@ -3053,6 +3053,1871 @@
       "required": [
         "directory_name",
         "providers"
+      ]
+    }
+  },
+  {
+    "id": "bill_of_lading",
+    "category": "Shipping & Trade",
+    "name": "Bill of Lading",
+    "description": "A carrier's document for goods sent by ship, truck or rail",
+    "schema": {
+      "type": "object",
+      "title": "Bill of Lading",
+      "properties": {
+        "bill_of_lading_number": {
+          "type": "string",
+          "description": "Bill of lading number"
+        },
+        "booking_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Carrier's booking number, if shown"
+        },
+        "issue_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date the bill of lading was issued"
+        },
+        "shipped_on_board_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date the goods were loaded on board, if shown"
+        },
+        "shipper": {
+          "type": "object",
+          "description": "Party sending the goods (the shipper or exporter)",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "consignee": {
+          "type": "object",
+          "description": "Party the goods are consigned to; its name may be a phrase such as To order",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "notify_party": {
+          "type": "object",
+          "description": "Party to notify when the goods arrive",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "carrier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Carrier that transports the goods"
+        },
+        "vessel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the vessel, if sent by ship"
+        },
+        "voyage_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Voyage number, if sent by ship"
+        },
+        "place_of_receipt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Place where the carrier received the goods"
+        },
+        "port_of_loading": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Port or place where the goods were loaded"
+        },
+        "port_of_discharge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Port or place where the goods are unloaded"
+        },
+        "place_of_delivery": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Final place of delivery"
+        },
+        "freight_terms": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How the freight is paid, e.g. Prepaid or Collect"
+        },
+        "containers": {
+          "type": "array",
+          "description": "Containers of the shipment; one item per container",
+          "items": {
+            "type": "object",
+            "properties": {
+              "container_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Container number"
+              },
+              "seal_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Seal number"
+              },
+              "container_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Size and type, e.g. 40' HC"
+              }
+            },
+            "required": [
+              "container_number",
+              "seal_number",
+              "container_type"
+            ]
+          }
+        },
+        "goods": {
+          "type": "array",
+          "description": "Lines of the goods table; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "marks_and_numbers": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Marks and numbers on the packages"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Description of the goods"
+              },
+              "packages": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Number of packages"
+              },
+              "package_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Kind of package, e.g. cartons or pallets"
+              },
+              "gross_weight": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Gross weight of the line"
+              },
+              "volume": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Volume or measurement of the line"
+              }
+            },
+            "required": [
+              "marks_and_numbers",
+              "description",
+              "packages",
+              "package_type",
+              "gross_weight",
+              "volume"
+            ]
+          }
+        },
+        "total_packages": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total number of packages"
+        },
+        "total_gross_weight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total gross weight"
+        },
+        "weight_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unit of the weights, e.g. kg or lb"
+        },
+        "total_volume": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total volume or measurement"
+        },
+        "volume_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unit of the volumes, e.g. m3 or cu ft"
+        },
+        "number_of_originals": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Number of original bills of lading issued"
+        }
+      },
+      "required": [
+        "bill_of_lading_number",
+        "booking_number",
+        "issue_date",
+        "shipped_on_board_date",
+        "shipper",
+        "consignee",
+        "notify_party",
+        "carrier",
+        "vessel",
+        "voyage_number",
+        "place_of_receipt",
+        "port_of_loading",
+        "port_of_discharge",
+        "place_of_delivery",
+        "freight_terms",
+        "containers",
+        "goods",
+        "total_packages",
+        "total_gross_weight",
+        "weight_unit",
+        "total_volume",
+        "volume_unit",
+        "number_of_originals"
+      ]
+    }
+  },
+  {
+    "id": "air_waybill",
+    "category": "Shipping & Trade",
+    "name": "Air Waybill",
+    "description": "An airline's or forwarder's document for goods sent by air",
+    "schema": {
+      "type": "object",
+      "title": "Air Waybill",
+      "properties": {
+        "air_waybill_number": {
+          "type": "string",
+          "description": "Air waybill number, with the airline's three-digit prefix if shown, e.g. 176-12345675"
+        },
+        "master_air_waybill_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Master air waybill number, if this is a house air waybill"
+        },
+        "issue_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date the air waybill was issued"
+        },
+        "issue_place": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Place where the air waybill was issued"
+        },
+        "shipper": {
+          "type": "object",
+          "description": "Party sending the goods",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "consignee": {
+          "type": "object",
+          "description": "Party receiving the goods",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "carrier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Airline or forwarder that issued the air waybill"
+        },
+        "issuing_agent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the issuing carrier's agent, if shown"
+        },
+        "airport_of_departure": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Airport of departure"
+        },
+        "airport_of_destination": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Airport of destination"
+        },
+        "flight_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Flight number, if shown"
+        },
+        "flight_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Flight date, if shown"
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 4217 currency code of the amounts, e.g. USD or EUR",
+          "x-lexer-studio-infer": "the code of the currency the amounts' symbol stands for where the document was issued, judged by its addresses, phone numbers, tax IDs and tax names (e.g. $ with an Australian address, ABN or GST is AUD; $ in the US is USD)"
+        },
+        "declared_value_for_carriage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Declared value for carriage as printed; it may be a code such as NVD"
+        },
+        "declared_value_for_customs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Declared value for customs as printed; it may be a code such as NCV"
+        },
+        "handling_information": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Handling information"
+        },
+        "goods": {
+          "type": "array",
+          "description": "Lines of the goods and rates table; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pieces": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Number of pieces"
+              },
+              "gross_weight": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Gross weight"
+              },
+              "chargeable_weight": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Chargeable weight"
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Rate or charge per unit of weight"
+              },
+              "total": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Total charge of the line"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Nature and quantity of the goods"
+              }
+            },
+            "required": [
+              "pieces",
+              "gross_weight",
+              "chargeable_weight",
+              "rate",
+              "total",
+              "description"
+            ]
+          }
+        },
+        "weight_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unit of the weights, e.g. K for kilograms or L for pounds"
+        },
+        "total_pieces": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total number of pieces"
+        },
+        "total_gross_weight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total gross weight"
+        },
+        "freight_terms": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How the charges are paid, e.g. Prepaid or Collect"
+        },
+        "total_charges": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total of all charges, prepaid or collect"
+        }
+      },
+      "required": [
+        "air_waybill_number",
+        "master_air_waybill_number",
+        "issue_date",
+        "issue_place",
+        "shipper",
+        "consignee",
+        "carrier",
+        "issuing_agent",
+        "airport_of_departure",
+        "airport_of_destination",
+        "flight_number",
+        "flight_date",
+        "currency",
+        "declared_value_for_carriage",
+        "declared_value_for_customs",
+        "handling_information",
+        "goods",
+        "weight_unit",
+        "total_pieces",
+        "total_gross_weight",
+        "freight_terms",
+        "total_charges"
+      ]
+    }
+  },
+  {
+    "id": "certificate_of_origin",
+    "category": "Shipping & Trade",
+    "name": "Certificate of Origin",
+    "description": "A certificate stating the country goods were made in",
+    "schema": {
+      "type": "object",
+      "title": "Certificate of Origin",
+      "properties": {
+        "certificate_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Certificate or reference number"
+        },
+        "issue_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date the certificate was issued or signed"
+        },
+        "issuing_authority": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chamber of commerce, customs or other body that certifies the origin"
+        },
+        "trade_agreement": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Trade agreement or form the certificate is made under, e.g. USMCA or Form A"
+        },
+        "exporter": {
+          "type": "object",
+          "description": "Exporter of the goods",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "producer": {
+          "type": "object",
+          "description": "Producer or manufacturer of the goods, if shown",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "consignee": {
+          "type": "object",
+          "description": "Consignee or importer of the goods",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "country_of_origin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Country the goods were made in"
+        },
+        "country_of_destination": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Country the goods are sent to"
+        },
+        "transport_details": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Means of transport and route, if shown"
+        },
+        "invoice_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Number of the invoice the certificate refers to"
+        },
+        "invoice_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date of that invoice"
+        },
+        "goods": {
+          "type": "array",
+          "description": "Goods certified; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "marks_and_numbers": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Marks and numbers on the packages"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Description of the goods"
+              },
+              "hs_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Tariff classification (HS) code"
+              },
+              "origin_criterion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Origin or preference criterion, e.g. A or WO"
+              },
+              "quantity": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Quantity or weight"
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Unit of the quantity, e.g. pieces or kg"
+              }
+            },
+            "required": [
+              "marks_and_numbers",
+              "description",
+              "hs_code",
+              "origin_criterion",
+              "quantity",
+              "unit"
+            ]
+          }
+        }
+      },
+      "required": [
+        "certificate_number",
+        "issue_date",
+        "issuing_authority",
+        "trade_agreement",
+        "exporter",
+        "producer",
+        "consignee",
+        "country_of_origin",
+        "country_of_destination",
+        "transport_details",
+        "invoice_number",
+        "invoice_date",
+        "goods"
+      ]
+    }
+  },
+  {
+    "id": "packing_list",
+    "category": "Shipping & Trade",
+    "name": "Packing List",
+    "description": "A shipper's list of what each package holds",
+    "schema": {
+      "type": "object",
+      "title": "Packing List",
+      "properties": {
+        "packing_list_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Packing list number"
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date of the packing list"
+        },
+        "invoice_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Number of the invoice it belongs to"
+        },
+        "purchase_order_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Customer purchase order number, if referenced"
+        },
+        "shipper": {
+          "type": "object",
+          "description": "Seller or shipper of the goods",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "consignee": {
+          "type": "object",
+          "description": "Buyer or party the goods are sent to",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "packages": {
+          "type": "array",
+          "description": "Lines of the packing list; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "package_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Package, carton or pallet number"
+              },
+              "item_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Item number, SKU or part number"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What is packed"
+              },
+              "quantity": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Quantity packed"
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Unit of the quantity, e.g. pieces"
+              },
+              "net_weight": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Net weight of the line"
+              },
+              "gross_weight": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Gross weight of the line"
+              },
+              "dimensions": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Dimensions as printed, e.g. 60 x 40 x 40 cm"
+              }
+            },
+            "required": [
+              "package_number",
+              "item_code",
+              "description",
+              "quantity",
+              "unit",
+              "net_weight",
+              "gross_weight",
+              "dimensions"
+            ]
+          }
+        },
+        "total_packages": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total number of packages"
+        },
+        "total_net_weight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total net weight"
+        },
+        "total_gross_weight": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total gross weight"
+        },
+        "weight_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unit of the weights, e.g. kg or lb"
+        },
+        "total_volume": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total volume or measurement"
+        },
+        "volume_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unit of the volume, e.g. m3 or cu ft"
+        }
+      },
+      "required": [
+        "packing_list_number",
+        "date",
+        "invoice_number",
+        "purchase_order_number",
+        "shipper",
+        "consignee",
+        "packages",
+        "total_packages",
+        "total_net_weight",
+        "total_gross_weight",
+        "weight_unit",
+        "total_volume",
+        "volume_unit"
+      ]
+    }
+  },
+  {
+    "id": "hotel_bill",
+    "category": "Receipts & Expenses",
+    "name": "Hotel Bill",
+    "description": "A hotel's folio, receipt or invoice for a stay",
+    "schema": {
+      "type": "object",
+      "title": "Hotel Bill",
+      "properties": {
+        "hotel": {
+          "type": "object",
+          "description": "Hotel that issued the bill",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Legal or business name"
+            },
+            "address": {
+              "type": "object",
+              "description": "Mailing or business address",
+              "properties": {
+                "street": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Street address, including unit or suite"
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "City"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "State, province or region"
+                },
+                "postal_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "ZIP or postal code"
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Country"
+                }
+              },
+              "required": [
+                "street",
+                "city",
+                "region",
+                "postal_code",
+                "country"
+              ]
+            },
+            "tax_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Tax or VAT registration number, if shown"
+            },
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Contact email, if shown"
+            },
+            "phone": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Contact phone number, if shown"
+            }
+          },
+          "required": [
+            "name",
+            "address",
+            "tax_id",
+            "email",
+            "phone"
+          ]
+        },
+        "folio_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Folio, invoice or confirmation number"
+        },
+        "guest_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the guest"
+        },
+        "room_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Room number"
+        },
+        "arrival_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date of arrival"
+        },
+        "departure_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date of departure"
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 4217 currency code of the amounts, e.g. USD or EUR",
+          "x-lexer-studio-infer": "the code of the currency the amounts' symbol stands for where the document was issued, judged by its addresses, phone numbers, tax IDs and tax names (e.g. $ with an Australian address, ABN or GST is AUD; $ in the US is USD)"
+        },
+        "lines": {
+          "type": "array",
+          "description": "Lines of the bill; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "Date of the line"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What was charged or paid"
+              },
+              "charge": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Amount charged, if the line is a charge"
+              },
+              "credit": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Amount paid or credited, if the line is a payment or a credit"
+              }
+            },
+            "required": [
+              "date",
+              "description",
+              "charge",
+              "credit"
+            ]
+          }
+        },
+        "taxes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total of the taxes and fees, if shown"
+        },
+        "total": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total charged for the stay"
+        },
+        "amount_paid": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total paid"
+        },
+        "balance_due": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Balance still due"
+        },
+        "payment_method": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How the bill was paid, e.g. Visa, cash"
+        }
+      },
+      "required": [
+        "hotel",
+        "folio_number",
+        "guest_name",
+        "room_number",
+        "arrival_date",
+        "departure_date",
+        "currency",
+        "lines",
+        "taxes",
+        "total",
+        "amount_paid",
+        "balance_due",
+        "payment_method"
+      ]
+    }
+  },
+  {
+    "id": "expense_claim",
+    "category": "Receipts & Expenses",
+    "name": "Expense Claim",
+    "description": "A form asking for someone's costs to be paid back",
+    "schema": {
+      "type": "object",
+      "title": "Expense Claim",
+      "properties": {
+        "claim_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Claim, voucher or report number"
+        },
+        "claimant_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the person claiming"
+        },
+        "department": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Department or organization of the claimant"
+        },
+        "purpose": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Purpose of the trip or expenses"
+        },
+        "destination": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Destination of the trip, if any"
+        },
+        "period_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "First day of the trip or period claimed"
+        },
+        "period_end": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Last day of the trip or period claimed"
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 4217 currency code of the amounts, e.g. USD or EUR",
+          "x-lexer-studio-infer": "the code of the currency the amounts' symbol stands for where the document was issued, judged by its addresses, phone numbers, tax IDs and tax names (e.g. $ with an Australian address, ABN or GST is AUD; $ in the US is USD)"
+        },
+        "expenses": {
+          "type": "array",
+          "description": "Expenses claimed; one item per line, in the order printed",
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "Date of the expense"
+              },
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Kind of expense, e.g. lodging, meals or mileage"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the expense was for"
+              },
+              "amount": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Amount claimed"
+              }
+            },
+            "required": [
+              "date",
+              "category",
+              "description",
+              "amount"
+            ]
+          }
+        },
+        "total": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Total of the expenses"
+        },
+        "advance": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Advance already paid to the claimant"
+        },
+        "amount_due": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Amount to be paid to the claimant"
+        },
+        "submitted_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date the claim was signed or submitted"
+        },
+        "approved_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the person who approved the claim"
+        }
+      },
+      "required": [
+        "claim_number",
+        "claimant_name",
+        "department",
+        "purpose",
+        "destination",
+        "period_start",
+        "period_end",
+        "currency",
+        "expenses",
+        "total",
+        "advance",
+        "amount_due",
+        "submitted_date",
+        "approved_by"
       ]
     }
   }
