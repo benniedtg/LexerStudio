@@ -107,6 +107,7 @@ def bundles(tmp_path):
     write(tmp_path / "joined", {"joined.pdf": joined})
     write(tmp_path / "real", {"later-1.pdf": LABELS | {"half": "tuning"}, "later-2.pdf": LABELS | {"half": "checking"}})
     write(tmp_path / "gate", {"new.pdf": LABELS | {"half": "checking"}})
+    write(tmp_path / "fresh", {"newer.pdf": LABELS})
     return tmp_path
 
 
@@ -114,6 +115,7 @@ def test_halves_share_no_bundle_and_leave_out_the_single_files(bundles):
     assert set(load_half(bundles, "tuning")) == {"joined.pdf", "later-1.pdf"}
     assert set(load_half(bundles, "checking")) == {"first.pdf", "later-2.pdf"}
     assert set(load_half(bundles, "gate")) == {"new.pdf"}
+    assert set(load_half(bundles, "fresh")) == {"newer.pdf"}
     later = load_half(bundles, "checking")["later-2.pdf"]
     assert later["path"] == bundles / "real" / "later-2.pdf"
     assert later["categories"] == [{"name": "Receipt", "description": "A till receipt."}]

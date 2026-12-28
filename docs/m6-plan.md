@@ -460,15 +460,19 @@ bundles, which are no fair check any more. Going live (phase 6) waits for a chec
 user's yes. That check also tries the second look, which misses its rule by one document (`docs/m6-eval.md`, "Three
 changes tested"). It only adds questions to the engine's own, so neither the API nor Studio depends on it.
 
+**Changed on 2026-12-28:** the user chose to go live without that check, since a run that only measures the unchanged
+engine improves nothing. No version of Split has read the ten bundles in `fresh/` (§6), so they can still judge a real
+change. How well Split does on new files is therefore not known: 87% is the figure on bundles it was improved on.
+
 | # | Phase | Done when |
 |---|---|---|
 | 0 | **Contract.** SPEC changes from §7 | Done 2026-12-23: SPEC.md rev 4.3 |
 | 1 | **Test set and scorer.** Label the files, join the single ones into the tuning half (§6), `tools/eval_split.py` | The user has checked every label. The scorer gives 100% on the labels themselves and the expected figure on a made-up wrong answer. **2026-12-23: the scorer is done. The first 69 labels are final. Of the 248 added later, 214 wait for the user's check (90 tuning, 124 checking)** |
 | 2 | **Engine and measurement.** `lexer_studio/split/`: page text, breaks, categories, scores. Try windows of 2, 3 and 5, then page images if needed, on the tuning half only. Then run the checking half once | Results in `docs/m6-eval.md`. **Gate: D11's bar on the checking half.** 2026-12-23: 76.9% on the tuning half (113 of 147, provisional labels) after prompt tuning and page images, so under the bar. The checking half has not run |
 | 3 | **Fine-tuning, only if the gate fails** (D12). Needed: the tuning half can't reach the bar without it. Plan and results in `docs/m6-finetune-plan.md`. **2026-12-24: 120 of 147 after three runs for the page breaks, whose adapter is in the engine. With a second adapter for the category question, taught by a larger model: 125 of 147 (85.0%), exactly the bar. 2026-12-25: the checking half misses it, 116 of 170 (68.2%); the untrained 27B gets 132 (77.6%). Over all 23 bundles, 317 documents, the 27B gets 251 (79.2%) from text and 271 (85.5%) with page pictures for every question, 270 needed. The user chose that version, and the engine is rebuilt around it, without the adapters. 2026-12-26: it misses the gate on 10 new bundles, 40 of 74 (54.1%). The user's target is now 70 of the 74. The same day a test version that reasons over notes on the whole file gets 68, but on the old checking bundles 127 of 170 against the engine's 149 (`docs/m6-eval.md`, "The wide view"). It isn't in the engine. 2026-12-27: with the engine's page answers added it draws level on the 23 older bundles, 271 of 317 against 273, and gets 68 of 74 on the new ones: 339 of 391 in all, against the engine's 313. The same day the user had it built into the engine, checked on the stored answers of all 33 bundles without a server. On ten fresh bundles it then got 33 of 49 (67.3%), 42 needed, so the gate is missed again. Two faults behind 10 of the 16 misses are fixed since; the file they spoiled gets 12 of 12 live, and all 43 bundles together 383 of 440 (87.0%). A fair check needs fresh bundles. The user wants the accuracy settled before phases 4 to 6** | The same gate, on the same checking half |
-| 4 | **Job and API.** `splits` table, `split` job, the three endpoints, deletion | API tests pass; a split on a local server matches the engine's own output. **Done 2026-12-27**, against a scripted model and a stand-in server. No split has run through the job with the real model yet: that comes with the check before phase 6 |
+| 4 | **Job and API.** `splits` table, `split` job, the three endpoints, deletion | API tests pass; a split on a local server matches the engine's own output. **Done 2026-12-27**, against a scripted model and a stand-in server. The first split through the job with the real model ran on 2026-12-28, in phase 6 |
 | 5 | **Studio.** The form and the result page | Checked in the browser with a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running. Both files hold every page once and agree with the screen; the CSV opens in Excel with accented names intact. **Done 2026-12-27** with bundles of 10, 32 and 145 pages and a stand-in model server that answers from the labels. The CSV's bytes were checked (UTF-8 with a byte-order mark, quotes, accents), but it was not opened in Excel |
-| 6 | **Deploy and check live** | One bundle split on the live server gives the same segments as locally, and the document's deletion removes its split. First: Split's own model server (`lexer_studio/gpu/split_app.py`) is deployed, with the user's own yes, and its URL set on the host. The live model server stays as it is |
+| 6 | **Deploy and check live** | One bundle split on the live server gives the same segments as locally, and the document's deletion removes its split. First: Split's own model server (`lexer_studio/gpu/split_app.py`) is deployed, with the user's own yes, and its URL set on the host. The live model server stays as it is. **Live since 2026-12-28.** `gate/` bundle 11 (29 pages) went through the live API: all 12 documents right, with the same pages and categories as on 2026-12-27 and scores within 0.03. It took 9 minutes: 3 for the parse, 3 for the model server's start, 3 for the split. The result page was checked in the browser. Not tried live yet: deleting the document |
 
 **What phase 4 touches**
 - `db.py`: `splits(id, org_id, document_id, parse_result_id, job_id, status, identity, categories jsonb,
@@ -572,6 +576,21 @@ webhooks.
    so a fair check of the changed engine needs fresh bundles.
 5. **About ten fresh bundles before going live** (asked 2026-12-27), with one or two council packets among them, the
    weakest kind so far.
+   **Added on 2026-12-28 as `fresh/`:** 473 pages and 128 documents, 5 of them in no category, all from public files.
+   Five are meeting packets of public boards (62 documents). The others are a permit appeal, two site files, a contract
+   award and a set of support letters (66 documents). The user had no more files, so Claude searched for these and the
+   user approved the download. Claude drafted the labels from the page images, not from the parser or the model, and the
+   user confirmed all of them the same day. In these labels an attachment with a title of its own is a document of its
+   own.
+   **Not run:** on 2026-12-28 the user launched without this check (§5). For a later run on them, this was fixed:
+   - The engine is the one of the live release, unchanged, and it runs once on each file.
+   - It passes with 109 of the 128 documents right (85%), and 95% right among scores of 0.90 or more. The user's own
+     target is 122 (94.6%).
+   - The meeting packets and the other files are also reported apart, which decides nothing.
+   - The second look and the own-kind question (`docs/m6-eval.md`, "Three changes tested") are tried on top of the same
+     answers, with 2,000 tokens of reasoning, and an answer that is cut off counts as "same". They go into the engine
+     only if they get 3 or more documents more than the engine alone, and 95% right among scores of 0.90 or more. If only
+     they reach the bar, that is no pass, and the user decides.
 
 ## Sources
 
