@@ -163,20 +163,7 @@ export function SearchPanel({ doc, selected, onSelect }: Props) {
   const { query, setQuery, state, run } = useSearch(doc, onSelect);
   const asking = useAsk(doc, onSelect);
   const [mode, setMode] = useState<Mode>("search");
-  const { enabled, chunking } = doc.retrieval;
-
-  if (!enabled) {
-    return (
-      <div className="m-3 rounded-2xl p-4 text-sm text-ink-muted well">
-        <p className="font-medium text-ink">Retrieval is off for this document</p>
-        <p className="mt-1">
-          It was parsed without indexing, so it cannot be searched or asked about. Turn on{" "}
-          <span className="font-medium">Enable retrieval</span> in the Configuration panel when you upload and start
-          a parse.
-        </p>
-      </div>
-    );
-  }
+  const { chunking } = doc.retrieval;
 
   const busy = mode === "search" ? state.kind === "searching" : asking.state.kind === "asking";
   const submit = () => {

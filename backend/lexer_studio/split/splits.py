@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from lexer_studio import jobs, processes
 from lexer_studio.db import Document, Job, ParseResult, Split, new_id
 from lexer_studio.split.errors import SplitError
+from lexer_studio.split.move import Move
 from lexer_studio.split.request import SplitRequest
+from lexer_studio.split.result import UNCATEGORIZED
 
 
 class Splits:
@@ -51,15 +53,43 @@ class Splits:
             .order_by(Split.created_at.desc()).limit(1)
         )
 
-    def get(self, split_id: str) -> Split:
+    def get(self, split_id: str, lock: bool = False) -> Split:
         """The org's split, unless its document is being deleted."""
-        row = self.session.scalar(
-            select(Split).join(Document, Document.id == Split.document_id)
-            .where(Split.id == split_id, Split.org_id == self.org_id, Document.lifecycle == "active")
+        query = select(Split).join(Document, Document.id == Split.document_id).where(
+            Split.id == split_id, Split.org_id == self.org_id, Document.lifecycle == "active"
         )
+        row = self.session.scalar(query.with_for_update(of=Split) if lock else query)
         if row is None:
             raise SplitError(404, "not_found", f"Split {split_id} not found.")
         return row
+
+    def move(self, split_id: str, move: Move) -> Split:
+        """Moves a page by hand. The model's own segments stay, for undo_moves. Commits."""
+        row = self._done(split_id)
+        categories = [c["name"] for c in row.categories] + [UNCATEGORIZED] * row.allow_uncategorized
+        segments = move.apply(self.shown(row), categories)
+        if segments != self.shown(row):
+            row.moved_segments = segments
+        self.session.commit()
+        return row
+
+    def undo_moves(self, split_id: str) -> Split:
+        """Every page back where the model had it. Commits."""
+        row = self._done(split_id)
+        row.moved_segments = None
+        self.session.commit()
+        return row
+
+    def _done(self, split_id: str) -> Split:
+        row = self.get(split_id, lock=True)  # two moves at once would lose one
+        if row.segments is None:
+            raise SplitError(409, "not_finished", "This split has no pages to move yet.")
+        return row
+
+    @staticmethod
+    def shown(row: Split) -> list[dict] | None:
+        """The segments as they stand, moves included."""
+        return row.moved_segments or row.segments
 
     def page(self, doc: Document, limit: int, cursor: str | None) -> tuple[list[Split], str | None]:
         """The document's splits, newest first, from the one after `cursor`, and the next cursor."""

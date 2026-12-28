@@ -276,7 +276,9 @@ flowchart TB
   (`LEXER_STUDIO_GUARD_S_PER_PAGE`, `LEXER_STUDIO_GUARD_MIN_S`). A chunk that runs past its
   guard is stopped, and its unfinished pages are converted again in halves, down
   to single pages: a slow chunk costs time, not pages, and only a page that can't
-  finish on its own fails (`timeout`). A job's cap (`LEXER_STUDIO_MAX_TIMEOUT_S`, 4 h,
+  finish on its own fails (`timeout`). A page's tables can't use up that last try: on a page converted alone, a table
+  whose structure takes more than half of the time the page has left is kept as its lines of text, one row each, with a
+  table score of 0 (`parse/table_decoder.py`). A job's cap (`LEXER_STUDIO_MAX_TIMEOUT_S`, 4 h,
   all attempts included) only stops a runaway. Until 2026-11-21, documents of 10
   pages or more were read text first and published a *preliminary* result
   (`phase = preliminary`: tables as plain text, no cells). Rev 3.9 uses that phase
@@ -618,6 +620,10 @@ the retrieval switch (off by default) and Chunking (mode; size in characters, wi
 they apply to those files when their parse starts. The document viewer has a Search tab: a search box
 and the hits (kind, pages, score, snippet). Selecting a hit scrolls to its page and highlights the
 cited blocks, and for a table row its cells.
+
+From 2026-12-28 a result keeps its configuration beside it, in tabs: **Configuration** and **Results** for Parse, Extract
+and Split, and **Explore** (search) for a parse with retrieval on. For a parse, Configuration shows the settings it ran
+with; for an extraction or a split it can be changed and run again. Switching tabs runs nothing and loses nothing.
 
 **Deletion:** chunk sets and chunks register in `deletion.PURGERS`.
 
@@ -1402,9 +1408,18 @@ is scored with the probability that category had in it (at most 0.5).
 container per category with its pages in a row, each marked High or Low, and a small slider above. Documents of the same
 category are divided and numbered. A category with no pages stays visible.
 
+**Moving pages by hand.** The model proposes the split, and a person has the last word on it. "Move pages" lets pages be
+dragged, or sent with a menu on each page, into another document, or into a category as a new document.
+- Each move is saved when it is made (`POST /splits/{id}/moves`), so the page, the history, the API and both files agree.
+- A moved page is `high` with a `score` of 1 and `moved: true`. Every page stays in exactly one segment, but a segment's
+  pages may no longer be consecutive.
+- The model's own segments are kept, and "Undo all moves" goes back to them. An identical request returns the split with
+  its moves.
+
 **Downloads.** Studio saves the result as JSON or CSV, made in the browser from the response, with nothing said twice.
 - **JSON:** `{split_id, filename, segments: [{category, pages: [{page, confidence, score}]}], not_found}`.
-- **CSV:** one row per page, `page,category,document,confidence,score`. `document` counts the documents of a category.
+- **CSV:** one row per page, in page order, `page,category,document,confidence,score`. `document` counts the documents of
+  a category.
 - Both use the fixed cut, not the slider. `original_page` appears only when a page's number differs in the uploaded PDF.
 
 **Definition of Done**
@@ -1413,7 +1428,7 @@ category are divided and numbered. A category with no pages stays visible.
 |---|---|
 | Accuracy | On the half of the user's bundles kept for checking: at least 85% of segments right, and at least 95% right among those scoring 0.90 or more. Right means the category and exactly the same pages |
 | Labels | Made from page images, never from Lexer Studio's own parser or model, and checked by the user |
-| API | Automated: every page in exactly one segment; a segment's score is its lowest page's; an identical request is reused; a split waits for the first parse; deleting the document removes its splits |
+| API | Automated: every page in exactly one segment; a segment's score is its lowest page's; an identical request is reused; a split waits for the first parse; a page moved by hand stays in exactly one segment and can be moved back; deleting the document removes its splits |
 | Studio | Checked in a browser on a real bundle: slider, sideways scroll, click to page, two documents in one category, no pages found, failed, still running; both downloads hold every page once and agree with the screen |
 
 Qwen3.5-4B did not reach the accuracy bar, with prompt changes or with fine-tuning (`docs/m6-finetune-plan.md`). The
@@ -1515,7 +1530,8 @@ and scoped to the key's organization.
 | GET | `/extractions/{id}` | M3 | status, `error`, `stale`, `result` (verified values only), `schema_valid`, `schema_issues` and `fields` (each leaf's value, status, confidence and evidence); `?expand=context` adds each field's `context_blocks` |
 | GET | `/documents/{id}/extractions` | M3 | the document's extractions, newest first, cursor pagination: ids, status, hashes and counts, never values |
 | POST | `/split` | M6 | `{document_id, categories: [{name, description}], allow_uncategorized?}` → `202 {split, job, reused}`; an identical request returns the stored split with `200` and `reused: true` (§5 M6). `400 invalid_categories` lists each problem by position; `409 already_running` when the document is queued in a batch process; `422 invalid_request`; `503 model_server_unavailable`. A document still parsing is accepted |
-| GET | `/splits/{id}` | M6 | `status` (`queued · running · succeeded · partial · failed`), `error`, `stale`, the request echoed, `job`, and `segments`: each one's `category`, `confidence`, `score` and `pages`. A page is `{page, confidence, score, weakest}`, numbered from 1 as in the parse result, plus `original_page` when its number differs in the uploaded PDF. Every field: `docs/m6-plan.md` §2 |
+| GET | `/splits/{id}` | M6 | `status` (`queued · running · succeeded · partial · failed`), `error`, `stale`, the request echoed, `job`, and `segments`: each one's `category`, `confidence`, `score` and `pages`. A page is `{page, confidence, score, weakest}`, numbered from 1 as in the parse result, plus `original_page` when its number differs in the uploaded PDF, and `moved` when it was placed by hand. Every field: `docs/m6-plan.md` §2 |
+| POST · DELETE | `/splits/{id}/moves` | M6 | POST moves a page by hand: `{page, with_page}` into the document that holds `with_page`, `{page, category}` into a new document. DELETE undoes all moves. Both return the split, as GET does |
 | GET | `/documents/{id}/splits` | M6 | the document's splits, newest first, cursor pagination, without segments |
 | GET/POST | `/review/items` · `/review/items/{id}/resolve` | M7 | review queue |
 | POST | `/notebooks` | rev 4.2 | `{name, config}` → notebook. `config` is `{parsing, enhance, retrieval: {chunking, table_summaries}}`; `400` for an invalid one, `vision` refused when unavailable |
@@ -1573,9 +1589,10 @@ which correction scopes turn on by default. `{"summarize_figures": false, "corre
   extractor version) and is indexed for reuse
 - M3: `jobs.kind` adds `extract`
 - M6: `splits(id, org_id, document_id, parse_result_id, job_id, status, identity, categories jsonb, allow_uncategorized,
-  segments jsonb, model, splitter_version, usage jsonb, error jsonb, created_at, finished_at)`. Segments hold page
-  numbers and the user's category names, no document text. `identity` hashes (parse result, categories,
-  `allow_uncategorized`, model@revision, splitter version) and is indexed for reuse
+  segments jsonb, moved_segments jsonb, model, splitter_version, usage jsonb, error jsonb, created_at, finished_at)`.
+  Segments hold page numbers and the user's category names, no document text. `moved_segments` is the same after pages
+  were moved by hand, and is what is shown. `identity` hashes (parse result, categories, `allow_uncategorized`,
+  model@revision, splitter version) and is indexed for reuse
 - M6: `jobs.kind` adds `split`
 - M7: `review_items` (each references a job)
 - Rev 4.2: `notebooks(id, org_id, name, config jsonb, config_version, lifecycle, deletion_requested_at, created_at, updated_at)`

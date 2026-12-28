@@ -67,6 +67,8 @@ you rely on them: see the last point.
 - **One segment per document, a score for every page.** Three invoices in a row are three segments, and each page belongs
   to exactly one. In Studio, a slider sets the confidence below which a page is marked for checking, and the result
   downloads as JSON or CSV.
+- **Corrected by hand.** Drag a page to the document or category it belongs to. Each move is saved, shows in the JSON and
+  CSV files, and can be undone.
 - **Off until you give it a model server.** Split runs a larger model on a server of its own
   ([setup](docs/deploy.md#split-m6)). Until that is set, Studio shows it as "coming soon". Its accuracy target has not
   been met on files it had not seen; the results so far are in [`docs/m6-eval.md`](docs/m6-eval.md).

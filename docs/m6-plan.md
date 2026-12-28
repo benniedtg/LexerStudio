@@ -81,6 +81,8 @@ SPEC's outline also had one PDF per group and a ZIP. D8 moves them to later.
 | POST | `/v1/split` | `{document_id, categories, allow_uncategorized?}` → `202 {split, job, reused}`; `split` is the short form the list returns |
 | GET | `/v1/splits/{split_id}` | The split job response below. Poll it until `status` is final |
 | GET | `/v1/documents/{document_id}/splits` | The document's splits, newest first, cursor pagination, without segments |
+| POST | `/v1/splits/{split_id}/moves` | A page moved by hand (added 2026-12-28): `{page, with_page}` puts it in the document that holds `with_page`, `{page, category}` makes it a new document. Returns the split job response. `409 not_finished` before there are segments |
+| DELETE | `/v1/splits/{split_id}/moves` | Every page back where the split had it. Returns the same |
 
 ```json
 {
@@ -210,7 +212,7 @@ removes it.
 | `category` | string | One of the names sent, or `uncategorized` |
 | `confidence` | `high` or `low` | `low` when any of its pages is |
 | `score` | number or null | Its lowest page's score. Null when none of its pages could be read |
-| `pages` | array of objects | Its pages, consecutive: see the next table |
+| `pages` | array of objects | Its pages in order, consecutive unless pages were moved by hand: see the next table |
 
 The segment's `confidence` and `score` can be worked out from its pages. They are there because a caller decides per
 document whether to trust it. They are computed when the response is made, not stored.
@@ -223,7 +225,8 @@ document whether to trust it. They are computed when the response is made, not s
 | `original_page` | integer, usually absent | The page as numbered in the uploaded PDF, given only when it differs from `page`. That happens when the parser cut a two-page spread into two pages. **Use it, when present, to cut the original PDF** |
 | `confidence` | `high` or `low` | The label, from a fixed cut chosen in phase 2. It does not follow the Studio slider |
 | `score` | number 0-1, or null | How likely the page belongs in this segment, to two decimals. **This is what the slider compares.** Null when the parse could not read the page, which is then `low` |
-| `weakest` | `boundary`, `category` or null | What was least certain: where the document starts or ends, or its category. Null when `score` is |
+| `weakest` | `boundary`, `category` or null | What was least certain: where the document starts or ends, or its category. Null when `score` is, and on a moved page |
+| `moved` | `true`, usually absent | Placed by hand. The page is then `high` with a `score` of 1 |
 
 Scores are rounded before they are compared with the cut or the slider, so a page shown as 90% is never low at 90%.
 
@@ -413,7 +416,8 @@ switch, "Show pages that match no category", on by default. Then "Run split".
 same list to copy or paste. "Browse templates" fills in one of six sets (`web/lib/split-templates.json`): shipping and
 trade, legal, insurance, healthcare, finance and tax, receipts and expenses. It asks before it replaces typed
 categories. A template is only text for the form: the API knows nothing of it. Some descriptions follow those of the
-labelled bundles; none has been measured in this wording. "Edit categories" offers the same views and templates.
+labelled bundles; none has been measured in this wording. The Configuration tab beside a result offers the same views
+and templates.
 
 **Result** (layout confirmed by the user on 2026-12-23): the document on the left, the categories on the right.
 
@@ -448,11 +452,17 @@ labelled bundles; none has been measured in this wording. "Edit categories" offe
 - **The confidence slider** sits above on a single line, smaller than Extract's. It uses Extract's default: 90%, or 80%
   when the average page score is under 90%. Pages at or above it read High, pages below it read Low in amber. Moving it
   re-runs nothing.
+- **"Move pages"** (added 2026-12-28) lets a page be dragged onto another document, or anywhere else in a category to
+  become a document of its own. A menu on each page does the same by keyboard or touch. Each move is saved when it is made and
+  shows in the files. "Undo all moves" goes back to the model's split.
 - **Hovering a score** says what was unsure: where the document starts or ends, or its category.
 - **Download: JSON or CSV,** two small buttons beside the slider, once there is a result. A hint says that the files use
   the fixed cut, not the slider.
 - **While it runs:** the usual stage and time left. The page can be closed and reopened at `/split?document=...`, which
-  shows the newest split. "Edit categories" returns to the form, filled in.
+  shows the newest split.
+- **Configuration and Results** are two tabs (added 2026-12-28 at the user's request, in Parse and Extract too).
+  Configuration holds the split's own categories, ready to look at or to change and run again. Going back and forth runs
+  nothing and keeps what was typed, the slider and the move mode.
 
 Thumbnails are the page images the viewer already loads, shrunk and fetched only when scrolled into view.
 
@@ -545,9 +555,8 @@ right (85.0%), but only 116 of 170 checking documents (68.2%). The engine no lon
 
 ## 8. Not in this milestone
 
-Extracting from a segment (designed in §2), PDF and ZIP download, CSV from the API, identifiers, correcting segments
-by hand, several files at once, saved category sets, free-text splitting rules, a page in two segments, shuffled pages,
-webhooks.
+Extracting from a segment (designed in §2), PDF and ZIP download, CSV from the API, identifiers, several files at once,
+saved category sets, free-text splitting rules, a page in two segments, shuffled pages, webhooks.
 
 ## 9. Needed from the user
 

@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Literal
@@ -62,6 +62,7 @@ from lexer_studio.schema import (
     SchemaIssueOut, SchemaSizeOut, SearchIn, SearchOut, UploadOut, ValidateSchemaOut,
 )
 from lexer_studio.split.errors import SplitError
+from lexer_studio.split.move import Move
 from lexer_studio.split.request import SplitRequest
 from lexer_studio.split.splits import Splits
 from lexer_studio.split.views import SplitList, SplitSummary, SplitView, StartedSplit
@@ -1058,10 +1059,38 @@ def _start_split(session: Session, org_id: str, body: bytes) -> tuple[int, Start
 def get_split(split_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)) -> SplitView:
     """The split's status and, once it is done, its segments: one per document found, every page in exactly one."""
     splits = Splits(session, org_id)
-    row = splits.get(split_id)
+    return _split_out(session, splits, splits.get(split_id))
+
+
+def _split_out(session: Session, splits: Splits, row: Split) -> SplitView:
     job = splits.job(row)
     stale = _stale_flags(session, row.document_id, [row]).get(row.id, False)
     return SplitView.of(row, stale, job=_job_out(job, eta.estimates(session, [job])))
+
+
+@app.post("/v1/splits/{split_id}/moves", response_model=SplitView, response_model_exclude_unset=True)
+async def move_split_page(
+    split_id: str, request: Request, org_id: str = Depends(require_org), session: Session = Depends(get_session)
+) -> SplitView:
+    """Put a page where it belongs by hand: `page` joins the document that holds `with_page`, or becomes a new document
+    of `category`. Returns the split with the move, as every later read of it does."""
+    move = Move.read(await request.body())
+    return await run_in_threadpool(_change_split, session, org_id, lambda splits: splits.move(split_id, move))
+
+
+@app.delete("/v1/splits/{split_id}/moves", response_model=SplitView, response_model_exclude_unset=True)
+def undo_split_moves(
+    split_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)
+) -> SplitView:
+    """Put every page moved by hand back where the split had it."""
+    return _change_split(session, org_id, lambda splits: splits.undo_moves(split_id))
+
+
+def _change_split(session: Session, org_id: str, change: Callable[[Splits], Split]) -> SplitView:
+    splits = Splits(session, org_id)
+    row = change(splits)
+    log.info("split %s: pages moved by hand", row.id)
+    return _split_out(session, splits, row)
 
 
 @app.get("/v1/documents/{doc_id}/splits", response_model=SplitList)

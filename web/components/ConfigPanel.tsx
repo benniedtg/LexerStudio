@@ -2,8 +2,9 @@
 
 import { useId, useState } from "react";
 
+import { ParsedWith } from "@/components/ParseModeField";
 import { CHUNK_SIZE } from "@/lib/api";
-import type { RetrievalConfig } from "@/lib/types";
+import type { ParseMode, RetrievalConfig } from "@/lib/types";
 
 const MODES: { value: string; label: string; available: boolean }[] = [
   { value: "variable", label: "Variable", available: true },
@@ -17,33 +18,16 @@ export function retrievalValid(config: RetrievalConfig) {
   return !config.enabled || (Number.isInteger(size) && size >= CHUNK_SIZE.min && size <= CHUNK_SIZE.max);
 }
 
-/** The settings a document was parsed with: one line, expanding to the read-only panel. */
-export function ConfigSummary({ value }: { value: RetrievalConfig }) {
-  const [open, setOpen] = useState(false);
+/** The settings a document was parsed with, for reading only. `retrieval`: null for an older parse, which kept none. */
+export function ParseSettings({ mode, retrieval }: { mode: ParseMode; retrieval: RetrievalConfig | null }) {
   return (
-    <div className="shrink-0 border-b border-edge">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-shade/50"
-      >
-        <span className="text-sm font-semibold">Configuration</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-muted">
-          {value.enabled
-            ? `Retrieval on · ${value.chunking.mode} chunks of about ${value.chunking.size.toLocaleString()} characters` +
-              (value.table_summaries ? " · table summaries" : "")
-            : "Retrieval off"}
-        </span>
-        <svg viewBox="0 0 16 16" className={`size-4 shrink-0 text-ink-muted transition ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.5">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </button>
-      {open && (
-        <div className="max-h-[50vh] overflow-auto border-t border-edge">
-          <ConfigPanel value={value} />
-        </div>
-      )}
+    <div className="min-h-0 flex-1 overflow-auto text-sm">
+      <div className="p-4"><ParsedWith mode={mode} /></div>
+      <div className="border-t border-edge">
+        {retrieval
+          ? <ConfigPanel value={retrieval} />
+          : <p className="p-4 text-xs text-ink-muted">The document was parsed again since, so the retrieval settings of this parse are not known.</p>}
+      </div>
     </div>
   );
 }

@@ -74,6 +74,7 @@ _ADDED_COLUMNS = [
     ("chunk_sets", "guide", "TEXT"),
     ("documents", "user_metadata", "JSONB"),
     ("jobs", "feature", "VARCHAR(10)"),
+    ("splits", "moved_segments", "JSONB"),
 ]
 # Fills a column for the rows that existed before it was added, run once in the same change: (table, column) -> SQL.
 # Every parse before parse modes was fast; a vision parse made since names its mode in its stats.
@@ -581,6 +582,8 @@ class Split(Base):
     categories: Mapped[list[dict]] = mapped_column(JSONB)  # [{name, description}], in the user's order
     allow_uncategorized: Mapped[bool] = mapped_column(Boolean)
     segments: Mapped[list[dict] | None] = mapped_column(JSONB)  # [{category, pages: [{page, score, weakest}]}]
+    # The same with the pages moved by hand in their new places, marked "moved": true. What is shown; null: none moved.
+    moved_segments: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     model: Mapped[str] = mapped_column(String(200))
     splitter_version: Mapped[int] = mapped_column(Integer)
     usage: Mapped[dict | None] = mapped_column(JSONB)

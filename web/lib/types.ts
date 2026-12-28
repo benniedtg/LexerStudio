@@ -248,7 +248,11 @@ export interface SplitPage {
   confidence: "high" | "low"; // from the API's fixed cut, not the slider's
   score: number | null; // 0-1, two decimals; null when the parse could not read the page
   weakest: "boundary" | "category" | null; // what was least certain
+  moved?: true; // only on a page placed by hand: high, with a score of 1
 }
+
+/** Where a page goes by hand: into the document that holds `with_page`, or a new one of `category`. */
+export type MoveTo = { with_page: number } | { category: string };
 
 /** One document found. */
 export interface SplitSegment {
@@ -271,7 +275,7 @@ export interface SplitSummary extends SplitSettings {
 }
 
 export interface SplitOut extends SplitSummary {
-  segments: SplitSegment[] | null; // in page order; null until the split is done
+  segments: SplitSegment[] | null; // by their first page; null until the split is done
   job: Job;
 }
 

@@ -6,6 +6,8 @@ import { type EvidenceBox, JsonView, ResultsView } from "@/components/ExtractRes
 import { IssueList, isDone, ResultSummary, RunList, WaitNotice } from "@/components/ExtractRuns";
 import { ApiError, getExtraction, getJob, listExtractions, startExtract, validateSchema } from "@/lib/api";
 import { Switch } from "@/components/ConfigPanel";
+import { ParsedWith } from "@/components/ParseModeField";
+import { type RunTab, RunTabs } from "@/components/RunTabs";
 import { TemplatePicker } from "@/components/TemplatePicker";
 import { type ExtractTemplate, MANUAL_SCHEMA_TEXT } from "@/lib/extractTemplates";
 import { pydanticExample } from "@/lib/pydanticExample";
@@ -122,7 +124,8 @@ type RunError =
   | { kind: "invalid"; code: string; issues: SchemaIssue[] }
   | { kind: "failed"; code: string; message: string };
 
-/** The editor and its checks, the run, the wait, and the document's earlier runs. */
+/** Configuration: the shown run's schema and instructions, or new ones, and their checks. Results: the wait, the run and
+ *  the document's earlier runs. */
 export function ExtractPanel({
   doc,
   runId,
@@ -137,12 +140,14 @@ export function ExtractPanel({
   /** Boxes to highlight on the page images for the selected field, or null for none. */
   onEvidence: (boxes: EvidenceBox[] | null) => void;
 }) {
-  const [tab, setTab] = useState<"config" | "results">("config");
+  const [tab, setTab] = useState<RunTab>("configuration");
   // Where the editor's text came from; null until the user picks, and the editor stays hidden until then.
   const [source, setSource] = useState<{ kind: "manual" | "run" } | { kind: "template"; name: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const [text, setText] = useState("");
   const [baseline, setBaseline] = useState(text); // the text a source last put in the editor
+  const [instructions, setInstructions] = useState("");
+  const [givenInstructions, setGivenInstructions] = useState(""); // the ones last put there with a run's schema
   const [confidence, setConfidence] = useState(true); // display only: never sent to the API
   const [settled, setSettled] = useState<{ text: string; outcome: Outcome } | null>(null);
   const [attempt, setAttempt] = useState(0); // bumped to ask the server again
@@ -207,6 +212,27 @@ export function ExtractPanel({
 
   // --- runs ---------------------------------------------------------------------------------------------------
   const docId = doc.id;
+  const edited = text !== baseline || instructions !== givenInstructions;
+  const editedRef = useRef(false); // for the answers below, which come later
+  useEffect(() => {
+    editedRef.current = edited;
+  }, [edited]);
+  const held = useRef<string | null>(null); // the run whose settings are under Configuration
+  /** Put a run's settings under Configuration. */
+  const hold = useCallback((out: ExtractionOut) => {
+    if (!out.schema) return;
+    held.current = out.extraction_id;
+    const schema = JSON.stringify(out.schema, null, 2);
+    setText(schema);
+    setBaseline(schema);
+    setInstructions(out.instructions ?? "");
+    setGivenInstructions(out.instructions ?? "");
+    setSource({ kind: "run" });
+  }, []);
+  /** The same for a run that is shown, unless it is there already or something was typed. */
+  const follow = useCallback((out: ExtractionOut) => {
+    if (!editedRef.current && held.current !== out.extraction_id) hold(out);
+  }, [hold]);
   const [runs, setRuns] = useState<ExtractionSummary[]>([]);
   const [origin, setOrigin] = useState<Record<string, "new" | "reused">>({}); // how this panel's own requests ended
   const [sending, setSending] = useState(false);
@@ -250,12 +276,13 @@ export function ExtractPanel({
         if (mine !== choice.current) return;
         setSelected(out);
         setView("results");
+        follow(out);
       },
       (e) => {
         if (mine === choice.current) setLoadError(e instanceof Error ? e.message : String(e));
       },
     );
-  }, []);
+  }, [follow]);
 
   // Wait for the watched run's job, then show the run. It stops when another run is picked or the panel closes.
   useEffect(() => {
@@ -264,8 +291,12 @@ export function ExtractPanel({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       try {
-        const [job, summary] = await Promise.all([getJob(watchedJobId), getExtraction(watchedId)]);
+        const [job, summary] = await Promise.all([
+          getJob(watchedJobId),
+          getExtraction(watchedId, held.current === watchedId ? undefined : "schema"),
+        ]);
         if (!live) return;
+        follow(summary);
         setWatchedJob(job);
         setWatched((w) => (w && w.id === watchedId ? { ...w, parseResultId: summary.parse_result_id } : w));
         if (job.status !== "queued" && job.status !== "running") {
@@ -289,7 +320,7 @@ export function ExtractPanel({
       live = false;
       clearTimeout(timer);
     };
-  }, [watchedId, watchedJobId, show, refreshRuns]);
+  }, [watchedId, watchedJobId, show, follow, refreshRuns]);
 
   // On open: a document with runs shows the one asked for, or its newest, under Results; one without starts at
   // Configuration.
@@ -333,6 +364,12 @@ export function ExtractPanel({
     try {
       const out = await startExtract(docId, schemaText, instructions);
       opened.current = true;
+      if (schemaText === text) {
+        // What was typed is now this run's.
+        held.current = out.extraction.extraction_id;
+        setBaseline(text);
+        setGivenInstructions(instructions ?? "");
+      }
       // The address still names the run it opened: a reload should now show this one, the newest.
       if (runId) window.history.replaceState(null, "", `/extract?document=${encodeURIComponent(docId)}`);
       setTab("results");
@@ -356,14 +393,14 @@ export function ExtractPanel({
       setSending(false);
     }
   };
-  const run = () => send(text);
+  const run = () => send(text, instructions);
   const rerun = () => selected?.schema && send(JSON.stringify(selected.schema), selected.instructions);
 
   const useSchema = () => {
     if (!selected?.schema) return;
-    if (text !== baseline && !window.confirm("Replace your edited schema with this run's schema?")) return;
-    load(JSON.stringify(selected.schema, null, 2), { kind: "run" });
-    setTab("config");
+    if (edited && !window.confirm("Replace your edited configuration with this run's?")) return;
+    hold(selected);
+    setTab("configuration");
   };
 
   const busy = sending || watched !== null;
@@ -384,32 +421,17 @@ export function ExtractPanel({
           : null;
 
   const resultsEnabled = runs.length > 0 || busy || selectedId !== null;
-  const tabClass = (on: boolean) =>
-    `h-8 border-b-2 px-3 text-sm font-medium disabled:cursor-not-allowed disabled:text-ink-muted/50 ${
-      on ? "border-accent text-accent" : "border-transparent text-ink-muted hover:text-ink"
-    }`;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div role="tablist" className="flex shrink-0 gap-1 border-b border-edge px-2 pt-1">
-        <button type="button" role="tab" aria-selected={tab === "config"} onClick={() => setTab("config")} className={tabClass(tab === "config")}>
-          Configuration
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "results"}
-          disabled={!resultsEnabled}
-          onClick={() => setTab("results")}
-          className={tabClass(tab === "results")}
-        >
-          Results
-        </button>
-      </div>
-
-      {tab === "config" && (
+    <>
+    <RunTabs
+      tab={tab}
+      onTab={setTab}
+      noResults={!resultsEnabled}
+      configuration={
         <>
           <div className="relative min-h-0 flex-1 space-y-5 overflow-auto p-3 text-sm">
+            {doc.job && <ParsedWith mode={doc.parsing.mode} />}
             <section className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <p id="confidence-label" className="text-sm font-medium text-ink">
@@ -519,6 +541,12 @@ export function ExtractPanel({
                   </div>
                 )}
 
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-ink-muted">Instructions (optional)</span>
+                  <textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)}
+                    className="block w-full resize-y rounded-xl p-3 field" />
+                </label>
+
                 {valid && (
                   <>
                     <Notes warnings={valid.warnings} defaulted={defaulted} />
@@ -553,9 +581,8 @@ export function ExtractPanel({
             </button>
           </div>
         </>
-      )}
-
-      {tab === "results" && (
+      }
+      results={
         <div className="relative min-h-0 flex-1 space-y-4 overflow-auto p-3 text-sm">
           {/* The run: its answer, its wait, earlier runs and the selected one. */}
           {runNote?.reused && (
@@ -592,16 +619,11 @@ export function ExtractPanel({
                   </button>
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!selected.schema}
-                  onClick={useSchema}
-                  className="rounded-lg px-2.5 py-1 text-xs font-medium text-ink btn disabled:opacity-50"
-                >
-                  Use this schema
+              {(edited || source === null) && selected.schema && (
+                <button type="button" onClick={useSchema} className="rounded-lg px-2.5 py-1 text-xs font-medium text-ink btn">
+                  Use this configuration
                 </button>
-              </div>
+              )}
               {selected.instructions && (
                 <div className="rounded-xl p-2.5 well">
                   <p className="text-xs font-medium text-ink-muted">Instructions of this run</p>
@@ -618,10 +640,10 @@ export function ExtractPanel({
             </div>
           )}
         </div>
-      )}
-
-      {picking && <TemplatePicker onPick={useTemplate} onClose={() => setPicking(false)} />}
-    </div>
+      }
+    />
+    {picking && <TemplatePicker onPick={useTemplate} onClose={() => setPicking(false)} />}
+    </>
   );
 }
 

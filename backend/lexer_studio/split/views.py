@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from lexer_studio.db import Split
 from lexer_studio.schema import ErrorOut, JobOut
 from lexer_studio.split.confidence import Confidence
+from lexer_studio.split.splits import Splits
 
 
 class CategoryView(BaseModel):
@@ -24,6 +25,7 @@ class PageView(BaseModel):
     confidence: Literal["high", "low"]  # from the fixed cut (Confidence.HIGH)
     score: float | None  # 0-1, two decimals; null when the parse could not read the page
     weakest: Literal["boundary", "category"] | None
+    moved: bool | None = None  # only on a page placed by hand: it is high, with a score of 1
 
     @classmethod
     def of(cls, stored: dict) -> "PageView":
@@ -73,13 +75,14 @@ class SplitSummary(BaseModel):
 
 
 class SplitView(SplitSummary):
-    segments: list[SegmentView] | None  # one per document found, in page order; null until the split is done
+    segments: list[SegmentView] | None  # one per document, by their first page; null until the split is done
     usage: dict[str, int] | None
     job: JobOut
 
     @classmethod
     def of(cls, row: Split, stale: bool, **more) -> "SplitView":
-        segments = None if row.segments is None else [SegmentView.of(s) for s in row.segments]
+        stored = Splits.shown(row)
+        segments = None if stored is None else [SegmentView.of(s) for s in stored]
         return super().of(row, stale, segments=segments, usage=row.usage, **more)
 
 
