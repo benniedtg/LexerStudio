@@ -2,7 +2,6 @@
 page's text inside a box."""
 
 from dataclasses import dataclass
-from statistics import median
 
 import pypdfium2 as pdfium
 from docling.utils.locks import pypdfium2_lock
@@ -81,14 +80,15 @@ def _lines(chars: sideways.Chars) -> list[sideways.Chars]:
     return [sorted(m, key=lambda c: c[0].l) for _, _, m in sorted(lines, key=lambda line: line[0])]
 
 
-def _split_words(line: sideways.Chars, height: float) -> list[sideways.Chars]:
+def _split_words(line: sideways.Chars) -> list[sideways.Chars]:
+    """A line's words: each ends where a space is printed, or before a gap wider than a letter's spacing."""
     words: list[sideways.Chars] = []
-    previous = None
+    previous, space = None, False
     for b, t in line:
-        if previous is None or b.l - previous.r > sideways.WORD_GAP * height:
+        if previous is None or space or sideways._gap(previous, b) > sideways.WORD_GAP:
             words.append([])
-        words[-1].append((b, t))
-        previous = b
+        words[-1].append((b, t.rstrip()))
+        previous, space = b, t.endswith(" ")
     return words
 
 
@@ -112,9 +112,8 @@ def words_in(page: NativePage, box: Box, pad: float = BOX_PAD) -> list[Word]:
     out: list[Word] = []
     for group, direction in enumerate(sorted(found, key=lambda d: -len(found[d]))):
         upright = _upright(page, direction, found[direction])
-        height = median(b.b - b.t for b, _ in upright) or 1.0
         for number, line in enumerate(_lines(upright)):
-            for chars in _split_words(line, height):
+            for chars in _split_words(line):
                 up = _union([b for b, _ in chars])
                 out.append(Word(
                     "".join(t for _, t in chars), _fractions(page, _back(page, direction, up)),
@@ -133,8 +132,7 @@ def lines_in(page: NativePage, box: Box, pad: float = BOX_PAD) -> list[str]:
     if sideways._right_to_left(chars):  # positions do not give a right-to-left script's reading order
         return []
     upright = _upright(page, direction, chars)
-    height = median(b.b - b.t for b, _ in upright) or 1.0
-    return [" ".join("".join(t for _, t in w) for w in _split_words(line, height)) for line in _lines(upright)]
+    return [" ".join("".join(t for _, t in w) for w in _split_words(line)) for line in _lines(upright)]
 
 
 def chars_box(page: NativePage, box: Box, pad: float = BOX_PAD) -> Box | None:
