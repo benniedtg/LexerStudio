@@ -164,7 +164,9 @@ def read_pages(reading: pdfium.PdfDocument, pages: int, deadline: Deadline) -> t
             for number, future in futures.items():
                 try:
                     reads[number] = future.result()
-                except Exception as e:  # noqa: BLE001 (any failure of one page: the message may not quote its text)
+                except PageFailed as e:  # its messages never quote the page
+                    log.warning("Page %d: the model's reading failed (%s): parsing it with Docling", number, e)
+                except Exception as e:  # noqa: BLE001 (any other failure of one page: its message could quote the page)
                     log.warning("Page %d: the model's reading failed (%s): parsing it with Docling", number, type(e).__name__)
     finally:
         client.close()

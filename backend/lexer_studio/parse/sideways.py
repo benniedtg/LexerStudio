@@ -12,7 +12,8 @@ read differently from their glyphs in position order, and for every turned table
 the PDF's own characters, by position (never by reversing strings: runs keep their own order).
 
 Each table checked gets a score, the share of its text read in reading order and direction, which caps its block's
-confidence: layout and page-text scores cannot tell a scrambled table from a good one.
+confidence: layout and page-text scores cannot tell a scrambled table from a good one. A table whose structure was not
+read (table_decoder.py) scores 0.
 
 The check runs on each chunk where it was converted, right after (engine.convert): in the converter processes and
 the helpers' (fanout.py) side by side, rather than on the whole document once every chunk is in, when it held back
@@ -36,6 +37,7 @@ from docling_core.types.doc.items.table.table import TableItem
 from lexer_studio.parse import engine
 from lexer_studio.parse.adapter import _elements_by_page, _iou, _region
 from lexer_studio.parse.budget import Deadline, chunk_timeout
+from lexer_studio.parse.table_decoder import TextLines
 
 log = logging.getLogger(__name__)
 
@@ -263,6 +265,18 @@ def _turned(pdf: pdfium.PdfDocument, page_no: int, turn: int, full_page_ocr: boo
         return engine.convert_pages(path, None, None, full_page_ocr, timeout)[0]
 
 
+def _without_structure(result) -> set[str]:
+    """The tables (self_ref) whose text lines stand in for a structure that was not read."""
+    elements = _elements_by_page(result)
+    out = set()
+    for table in result.document.tables:
+        prov = table.prov[0]
+        box = prov.bbox.to_top_left_origin(result.document.pages[prov.page_no].size.height)
+        if TextLines.stand_for(max(elements[prov.page_no], key=lambda e: _iou(e.cluster.bbox, box), default=None)):
+            out.add(table.self_ref)
+    return out
+
+
 def upright_tables(runs: list[engine.Run], pdf_path: Path, deadline: Deadline) -> tuple[int, int]:
     """Fix, in place, the tables of passes that read native text, and score each one checked (run.table_checks).
     Returns (tables recognized again turned, tables whose cell text was rebuilt from character positions)."""
@@ -272,6 +286,7 @@ def upright_tables(runs: list[engine.Run], pdf_path: Path, deadline: Deadline) -
     chars_by_page: dict[int, dict[int, Chars]] = {}
     try:
         for run in runs:
+            run.table_checks |= dict.fromkeys(_without_structure(run.result), 0.0)
             if run.full_page_ocr:  # OCR'd text: the PDF's characters are not what was read
                 continue
             completed = {p.page_no for p in run.result.pages}
@@ -299,6 +314,8 @@ def upright_tables(runs: list[engine.Run], pdf_path: Path, deadline: Deadline) -
                     turned_count += 1
                     run.table_checks[table.self_ref] = round(count / len(region.cells), 3)
                     continue
+                if table.self_ref in run.table_checks:  # its lines are its text, as it is
+                    continue
                 aligned = directions[0] / len(region.cells)
                 agreement = _agreement(table, chars.get(0, []), size.height)
                 if agreement is not None and agreement <= 1 - MAJORITY:
@@ -317,7 +334,7 @@ def _turn(table: TableItem, run: engine.Run, pdf: pdfium.PdfDocument, page_no: i
           chars: Chars, deadline: Deadline) -> bool:
     """Recognize a sideways table again on its page turned so that its text reads left to right, and replace its
     data with the cells found there, text read by position and boxes mapped back; False if out of time or the
-    table is not found again."""
+    table is not found again, or not read."""
     turn = (360 - direction) % 360  # clockwise
     result = _turned(pdf, page_no, turn, run.full_page_ocr, deadline)
     if result is None or not result.document.tables:
@@ -330,6 +347,8 @@ def _turn(table: TableItem, run: engine.Run, pdf: pdfium.PdfDocument, page_no: i
 
     best = max(result.document.tables, key=lambda t: _iou(place(t.prov[0].bbox.to_top_left_origin(turned_size.height)), box))
     if _iou(place(best.prov[0].bbox.to_top_left_origin(turned_size.height)), box) < 0.5:
+        return False
+    if best.self_ref in _without_structure(result):
         return False
     turned_chars = [(_rotate(b, turn, size.width, size.height), t) for b, t in chars]
     table.data = _rebuilt(best, turned_chars, turned_size.height, place)

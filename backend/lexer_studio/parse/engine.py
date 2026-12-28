@@ -43,6 +43,7 @@ from lexer_studio import eta
 from lexer_studio.config import settings
 from lexer_studio.parse import figures, inline_math, ocr_gpu, rows
 from lexer_studio.parse.budget import Deadline, chunk_timeout
+from lexer_studio.parse.table_decoder import TableDecoder, TextLines
 
 if TYPE_CHECKING:
     from lexer_studio.parse.pool import ChunkPool
@@ -92,7 +93,8 @@ class Run:
     last: int
     timeout_s: float
     elapsed_s: float
-    # Per table (self_ref): the share of its text read in reading order and direction (sideways.upright_tables)
+    # Per table (self_ref): the share of its text read in reading order and direction, 0 when its structure was not
+    # read (sideways.upright_tables)
     table_checks: dict[str, float] = field(default_factory=dict)
     tables_turned: int = 0  # tables recognized again turned, and tables whose cell text was rebuilt (sideways.py)
     table_text_rebuilt: int = 0
@@ -262,10 +264,12 @@ class _WholeTableLines:
 class _TablesInParallel:
     """Wraps Docling's table structure model: the pages of a batch get their table structure on
     settings.table_threads threads at once. TableFormer reads one table at a time, decoding it step by step,
-    and leaves much of the CPU idle. Then rows TableFormer merged are split along their text lines (rows.py)."""
+    and leaves much of the CPU idle. A table it does not finish keeps its text (table_decoder.py).
+    Then rows TableFormer merged are split along their text lines (rows.py)."""
 
     def __init__(self, model, threads: int):
         self.model = model
+        self.decoder = TableDecoder(model.tf_predictor._model)
         self.pool = ThreadPoolExecutor(threads, thread_name_prefix="tables") if threads > 1 else None
 
     def __getattr__(self, name):
@@ -275,18 +279,25 @@ class _TablesInParallel:
         for page in self._predicted(conv_res, page_batch):
             if page.predictions.tablestructure is not None:
                 for table in page.predictions.tablestructure.table_map.values():
-                    if split := rows.split_collapsed(table, page.size.height):
+                    if not table.table_cells:
+                        TextLines.fill(table, page.size.height)
+                        log.info("Page %d: a table without structure is kept as its lines", page.page_no)
+                    elif split := rows.split_collapsed(table, page.size.height):
                         log.info("Page %d: %d merged table rows split along their lines", page.page_no, split)
             yield page
 
     def _predicted(self, conv_res: ConversionResult, page_batch):
         pages = list(page_batch)
         if self.pool is None or len(pages) < 2 or not self.model.enabled:
-            yield from self.model(conv_res, pages)
+            yield from self._read(conv_res, pages)
             return
         # map keeps the input order: Docling matches a stage's output to its input by position
-        for done in self.pool.map(lambda page: list(self.model(conv_res, [page])), pages):
+        for done in self.pool.map(lambda page: self._read(conv_res, [page]), pages):
             yield from done
+
+    def _read(self, conv_res: ConversionResult, pages: list) -> list:
+        self.decoder.begin(conv_res)
+        return list(self.model(conv_res, pages))
 
 
 class _PdfBackend(ThreadedDoclingParseDocumentBackend):
