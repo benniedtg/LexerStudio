@@ -1,37 +1,51 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
 
-import { resultPageImageUrl } from "@/lib/api";
+import { SplitPages } from "@/components/SplitPages";
+import { movePage, undoMoves } from "@/lib/api";
 import { saveFile } from "@/lib/saveFile";
-import { byCategory, defaultCut, FIXED_CUT, pagesOf, percentOf, splitCsv, splitJson, UNCATEGORIZED } from "@/lib/split";
-import type { SplitOut, SplitPage } from "@/lib/types";
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-const WHY = {
-  boundary: "Least certain: where this document starts or ends",
-  category: "Least certain: its category",
-};
+import { defaultCut, FIXED_CUT, pagesOf, percentOf, splitCsv, splitJson } from "@/lib/split";
+import type { MoveTo, SplitOut, SplitPage } from "@/lib/types";
 
 /**
- * A finished split: one container per category, its documents' pages in a row. The slider only marks pages high or
- * low here; the files always use the API's own cut.
+ * A finished split: its pages by category, and its files. The slider only marks pages high or low here; the files always
+ * use the API's own cut. "Move pages" puts pages where they belong by hand: each move is saved as it is made.
  */
-export function SplitResults({ split, filename, onPage, onEdit }: {
+export function SplitResults({ split, filename, onPage, onChange }: {
   split: SplitOut;
   filename: string;
   /** Show this page of the document. */
   onPage: (page: number) => void;
-  onEdit: () => void;
+  /** The split after a page was moved. */
+  onChange: (split: SplitOut) => void;
 }) {
   const segments = split.segments ?? [];
   const pages = pagesOf(segments);
   const [cut, setCut] = useState(() => defaultCut(segments));
+  const [moving, setMoving] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null); // the page being moved; 0: all of them back
+  const [error, setError] = useState<string | null>(null);
   const isLow = (p: SplitPage) => (percentOf(p) ?? -1) < cut;
   const low = pages.filter(isLow).length;
   const name = `${filename.replace(/\.[^.]+$/, "")}-split`;
+
+  const save = async (page: number, change: () => Promise<SplitOut>) => {
+    setBusy(page);
+    setError(null);
+    try {
+      onChange(await change());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const move = (page: number, to: MoveTo) => save(page, () => movePage(split.split_id, page, to));
+  const undo = () => {
+    if (window.confirm("Put every page back where the split had it?")) save(0, () => undoMoves(split.split_id));
+  };
+
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-edge px-3 py-2 text-xs">
@@ -49,10 +63,16 @@ export function SplitResults({ split, filename, onPage, onEdit }: {
           <span className="w-9 font-medium tabular-nums text-ink">{cut}%</span>
         </label>
         <span className={low > 0 ? "font-medium text-warn" : "text-ink-muted"}>
-          {low} of {count(pages.length, "page")} low
+          {low} of {pages.length} {pages.length === 1 ? "page" : "pages"} low
         </span>
-        <span className="ml-auto flex items-center gap-1.5">
-          <button type="button" onClick={onEdit} className="rounded-lg px-2 py-1 btn">Edit categories</button>
+        <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMoving(!moving)}
+            className={`rounded-lg px-2 py-1 ${moving ? "btn-primary" : "btn"}`}
+          >
+            {moving ? "Done" : "Move pages"}
+          </button>
           <button
             type="button"
             aria-label="Download as JSON"
@@ -70,63 +90,20 @@ export function SplitResults({ split, filename, onPage, onEdit }: {
             ↓ CSV
           </button>
         </span>
+        {moving && (
+          <p className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-ink-muted">
+            Drag a page to where it belongs, or use its “Move to…” menu. Each move is saved, also in the JSON and CSV files.
+            {pages.some((p) => p.moved) && (
+              <button type="button" onClick={undo} disabled={busy !== null} className="rounded-lg px-2 py-1 btn">Undo all moves</button>
+            )}
+          </p>
+        )}
+        {error && <p role="alert" className="w-full text-red-300">Not saved: {error}</p>}
         {cut !== FIXED_CUT && (
           <p className="w-full text-ink-muted">The files mark pages under {FIXED_CUT}% as low, wherever the slider is.</p>
         )}
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-        {byCategory(split).map((category) => {
-          const found = category.segments;
-          const lowHere = pagesOf(found).filter(isLow).length;
-          const title = category.name === UNCATEGORIZED ? "Uncategorized" : category.name;
-          return (
-            <section key={category.name} aria-label={title} className="rounded-2xl edged">
-              <h3 className="flex flex-wrap items-baseline gap-x-3 px-3 py-2 text-sm">
-                <span className="min-w-0 break-words font-medium">{title}</span>
-                <span className="text-xs text-ink-muted">
-                  {found.length ? `${count(pagesOf(found).length, "page")}, ${count(found.length, "document")}` : "No pages found"}
-                </span>
-                {lowHere > 0 && <span className="ml-auto text-xs font-medium text-warn">{lowHere} low</span>}
-              </h3>
-              {found.length > 0 && (
-                <div className="flex overflow-x-auto border-t border-edge py-2">
-                  {found.map((segment, i) => (
-                    <div key={segment.pages[0].page} className={`shrink-0 px-2 ${i > 0 ? "border-l border-edge-strong" : ""}`}>
-                      {found.length > 1 && <p className="mb-1 px-1 text-xs text-ink-muted">Document {i + 1}</p>}
-                      <div className="flex">
-                        {segment.pages.map((p) => (
-                          <PageTile key={p.page} page={p} low={isLow(p)} image={resultPageImageUrl(split.parse_result_id!, p.page)} onPage={onPage} />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
+      <SplitPages split={split} isLow={isLow} onPage={onPage} moving={moving} busy={busy} onMove={move} />
     </>
-  );
-}
-
-function PageTile({ page: p, low, image, onPage }: { page: SplitPage; low: boolean; image: string; onPage: (page: number) => void }) {
-  const why = p.weakest ? WHY[p.weakest] : "The parse could not read this page";
-  return (
-    <button
-      type="button"
-      onClick={() => onPage(p.page)}
-      title={p.original_page === undefined ? why : `${why}. Page ${p.original_page} of the uploaded file`}
-      className="w-22 shrink-0 rounded-lg p-1 text-center text-xs hover:bg-shade"
-    >
-      <span className={`relative block h-26 overflow-hidden bg-white ${low ? "ring-2 ring-warn" : "ring-1 ring-edge"}`}>
-        {/* The viewer's own page image, fetched once the tile comes near the view. */}
-        <Image src={image} alt="" fill unoptimized sizes="80px" className="object-contain" />
-      </span>
-      <span className="mt-1.5 block text-ink">Page {p.page}</span>
-      <span className={`block ${low ? "font-medium text-warn" : "text-ink-muted"}`}>
-        {low ? "Low" : "High"} · {p.score === null ? "not read" : `${percentOf(p)}%`}
-      </span>
-    </button>
   );
 }

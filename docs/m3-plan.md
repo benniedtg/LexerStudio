@@ -1076,6 +1076,10 @@ The panel has two tabs:
   field count and "M below N%"; rows below are highlighted. The comparison uses the displayed (rounded) percent. JSON
   is the whole response with the switch on, `result` alone with it off.
 
+Changed 2026-12-28 at the user's request: Configuration holds the shown run's schema and instructions, which can be edited
+and run again, so instructions have an input now. Something typed there is never replaced without asking. A file of a
+batch has the same two tabs, its configuration for reading only.
+
 ## Phase 10 (optional, after the Definition of Done)
 
 - **Schema drafting** (N7): a draft schema from Key Value labels, checkboxes and headings, each proposed field with its

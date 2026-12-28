@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 
 import { AnalysisPanel } from "@/components/AnalysisPanel";
 import { BatchExtractionResult } from "@/components/BatchExtractionResult";
-import { ConfigSummary } from "@/components/ConfigPanel";
+import { ParseSettings } from "@/components/ConfigPanel";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { DocumentActions } from "@/components/DocumentActions";
 import { ExtractPanel } from "@/components/ExtractPanel";
@@ -15,6 +15,7 @@ import { FEATURES } from "@/components/features";
 import { Formula, formulaLatex, MathText } from "@/components/Formula";
 import { JobJson } from "@/components/JobJson";
 import { type Box, PageView, sourceLabel } from "@/components/PageView";
+import { type RunTab, RunTabs } from "@/components/RunTabs";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SplitPane, type SplitPaneHandle } from "@/components/SplitPane";
 import { SplitRun } from "@/components/SplitRun";
@@ -33,8 +34,9 @@ import { useModelServer } from "@/lib/useModelServer";
 // Explicit zoom levels, percent of actual size; "fit" fits pages to the source pane's width.
 const ZOOMS = [50, 75, 100, 125, 150, 200];
 
-type Tab = "blocks" | "search" | "markdown" | "json";
-const TABS: Tab[] = ["blocks", "search", "markdown", "json"];
+/** The views of a parse result. */
+type Tab = "blocks" | "markdown" | "json";
+const TABS: Tab[] = ["blocks", "markdown", "json"];
 const FURNITURE = new Set<BlockType>(["Header", "Footer"]);
 
 /** The smallest box around all of them, or null if there are none. */
@@ -89,9 +91,10 @@ function scrollToBlock(el: Element): (() => void) | undefined {
 }
 
 /**
- * A document's source pages beside its parse result. `process`: the /parse layout, two panels from the start of
- * the parse, with the document's configuration above the result, and the Explore tab only when retrieval is on. A
- * `pinned` result has both while it is the document's latest parse, the one search reads.
+ * A document's source pages beside its parse, in tabs: the configuration it ran with, the result, and Explore when
+ * retrieval is on. Only the result where it is part of another page (a notebook's citation). `process`: the /parse
+ * layout, two panels from the start of the parse. A `pinned` result has its retrieval settings and Explore while it is
+ * the document's latest parse, the one search reads.
  * `extract`: the /extract layout, the pages beside the Extract panel only; the parse runs behind it and its blocks
  * are neither listed nor drawn.
  * `split`: the /split layout, the same with the document's split in place of the Extract panel.
@@ -124,6 +127,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hiddenTypes, setHiddenTypes] = useState<Set<BlockType>>(new Set());
   const [lowOnly, setLowOnly] = useState(false);
+  const [pane, setPane] = useState<RunTab>("results");
   const [tab, setTab] = useState<Tab>("blocks");
   const [chosenHit, setHit] = useState<SearchHit | null>(null);
   const hit = highlight ?? chosenHit;
@@ -263,6 +267,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const [scrollTarget, setScrollTarget] = useState<{ id: string; side: "page" | "list" } | null>(null);
   const select = useCallback((blockId: string, from: "page" | "list") => {
     setSelectedId(blockId);
+    setPane("results");
     setTab("blocks");
     setScrollTarget({ id: blockId, side: from === "page" ? "list" : "page" });
   }, []);
@@ -305,8 +310,6 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   if (!doc) return <p className="p-6 text-sm text-ink-muted">Loading…</p>;
 
   const stats = pinned ? null : doc.job?.stats;
-  const searchEnabled = current && (!process || doc.retrieval.enabled);
-  const tabs = searchEnabled ? TABS : TABS.filter((t) => t !== "search");
   const markdown = parse?.result.chunks.map((c) => c.content).join("\n\n") ?? "";
   // The open tab decides the format: Markdown as Markdown, anything else as JSON.
   const download = async (parsed: ParseResponse) => {
@@ -384,6 +387,83 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
       )}
     </>
   );
+  const mode = parse ? (parse.processing?.mode ?? "fast") : doc.parsing.mode;
+  const latest = !pinnedParseId || parse?.job_id === doc.job?.id; // the parse that the document's settings are of
+  const result = parse && (
+    <>
+    <div className="flex shrink-0 gap-1 border-b border-edge px-2 pt-1">
+      {TABS.map((t) => (
+        <button
+          key={t}
+          onClick={() => setTab(t)}
+          title={t === "json" ? "JSON" : undefined}
+          aria-label={t === "json" ? "JSON" : undefined}
+          className={`border-b-2 px-3 py-1.5 text-sm capitalize ${
+            tab === t ? "border-accent font-medium text-accent" : "border-transparent text-ink-muted hover:text-ink"
+          }`}
+        >
+          {t === "blocks" ? `Blocks (${visible.length})` : t === "json" ? "{ }" : t}
+        </button>
+      ))}
+    </div>
+
+    {tab === "blocks" && (
+      <>
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-edge p-3">
+          {typeCounts.map(([type, count]) => (
+            <button
+              key={type}
+              onClick={() =>
+                setHiddenTypes((h) => {
+                  const next = new Set(h);
+                  if (next.has(type)) next.delete(type);
+                  else next.add(type);
+                  return next;
+                })
+              }
+              className={`rounded-full px-2 py-0.5 text-xs ${
+                hiddenTypes.has(type) ? "bg-shade text-ink-muted line-through" : ""
+              }`}
+              style={hiddenTypes.has(type) ? undefined : badgeStyle(type)}
+            >
+              {type} {count}
+            </button>
+          ))}
+          <button
+            onClick={() => setLowOnly((v) => !v)}
+            disabled={lowCount === 0}
+            className={`rounded-full px-2 py-0.5 text-xs ring-1 disabled:opacity-40 ${
+              lowOnly ? "bg-accent/15 text-accent ring-accent" : "text-warn ring-warn/30"
+            }`}
+          >
+            Low confidence only ({lowCount})
+          </button>
+        </div>
+        {/* The browser's own scroll anchoring stays on here: off-screen cards are skipped with an estimated
+            height (below), and it keeps the view still when their real height comes in. */}
+        <ol data-scroll-anchor className="relative min-h-0 flex-1 space-y-2.5 overflow-auto p-3">
+          {visible.map((b) => (
+            <BlockCard
+              key={`${parse?.parse_result_id}-${b.id}`}
+              block={b}
+              selected={b.id === selectedId}
+              hovered={b.id === hoveredId}
+              onHover={setHoveredId}
+              onSelect={selectFromList}
+            />
+          ))}
+          {visible.length === 0 && <li className="text-sm text-ink-muted">No blocks match the filters.</li>}
+        </ol>
+      </>
+    )}
+    {tab === "markdown" && (
+      <pre data-scroll-anchor className="relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed wrap-anywhere">
+        {markdown}
+      </pre>
+    )}
+    {tab === "json" && <JobJson jobId={parse.job_id} parseResultId={parse.parse_result_id} />}
+    </>
+  );
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge px-4 py-2.5">
@@ -393,7 +473,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
         <h1 className="font-semibold">{doc.filename}</h1>
         {!plain && <StatusBadge status={status ?? "uploaded"} />}
         {parse && !plain && (
-          <span className="text-xs text-ink-muted">{parse.processing?.mode === "vision" ? "Vision" : "Fast"} parse</span>
+          <span className="text-xs text-ink-muted">{mode === "vision" ? "Vision" : "Fast"} parse</span>
         )}
         {stats && !plain && (
           <span className="text-xs text-ink-muted">
@@ -479,99 +559,25 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
           }
           output={
             <div className="relative flex min-h-0 flex-1 flex-col">
-            {process && current && <ConfigSummary value={doc.retrieval} />}
-            {process && current && notice}
             {extract && !pinned && <ParseStatus doc={doc} onStart={start} />}
             {/* A parse that is running is part of the split's own wait. */}
             {splitting && !isActive(status) && <ParseStatus doc={doc} onStart={start} />}
             {extract && pinned?.extractionId ? (
-              <BatchExtractionResult id={pinned.extractionId} parseResultId={pinned.parseResultId} onEvidence={setEvidence} />
+              <BatchExtractionResult id={pinned.extractionId} parseResultId={pinned.parseResultId} mode={mode} onEvidence={setEvidence} />
             ) : extract ? (
               <ExtractPanel key={doc.id} doc={doc} runId={run} parseResultId={parse?.parse_result_id ?? null} onEvidence={setEvidence} />
             ) : splitting ? (
               <SplitRun key={doc.id} doc={doc} runId={run} onPage={showPage} />
+            ) : !process && !standalone ? (
+              result
             ) : (
-              parse && (
-            <>
-            <div className="flex shrink-0 gap-1 border-b border-edge px-2 pt-1">
-              {tabs.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  title={t === "json" ? "JSON" : undefined}
-                  aria-label={t === "json" ? "JSON" : undefined}
-                  className={`border-b-2 px-3 py-1.5 text-sm capitalize ${
-                    tab === t ? "border-accent font-medium text-accent" : "border-transparent text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {t === "blocks" ? `Blocks (${visible.length})` : t === "search" ? "Explore" : t === "json" ? "{ }" : t}
-                </button>
-              ))}
-            </div>
-
-            {tab === "blocks" && (
-              <>
-                <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-edge p-3">
-                  {typeCounts.map(([type, count]) => (
-                    <button
-                      key={type}
-                      onClick={() =>
-                        setHiddenTypes((h) => {
-                          const next = new Set(h);
-                          if (next.has(type)) next.delete(type);
-                          else next.add(type);
-                          return next;
-                        })
-                      }
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        hiddenTypes.has(type) ? "bg-shade text-ink-muted line-through" : ""
-                      }`}
-                      style={hiddenTypes.has(type) ? undefined : badgeStyle(type)}
-                    >
-                      {type} {count}
-                    </button>
-                  ))}
-                  <button
-                    onClick={() => setLowOnly((v) => !v)}
-                    disabled={lowCount === 0}
-                    className={`rounded-full px-2 py-0.5 text-xs ring-1 disabled:opacity-40 ${
-                      lowOnly ? "bg-accent/15 text-accent ring-accent" : "text-warn ring-warn/30"
-                    }`}
-                  >
-                    Low confidence only ({lowCount})
-                  </button>
-                </div>
-                {/* The browser's own scroll anchoring stays on here: off-screen cards are skipped with an estimated
-                    height (below), and it keeps the view still when their real height comes in. */}
-                <ol data-scroll-anchor className="relative min-h-0 flex-1 space-y-2.5 overflow-auto p-3">
-                  {visible.map((b) => (
-                    <BlockCard
-                      key={`${parse?.parse_result_id}-${b.id}`}
-                      block={b}
-                      selected={b.id === selectedId}
-                      hovered={b.id === hoveredId}
-                      onHover={setHoveredId}
-                      onSelect={selectFromList}
-                    />
-                  ))}
-                  {visible.length === 0 && <li className="text-sm text-ink-muted">No blocks match the filters.</li>}
-                </ol>
-              </>
-            )}
-            {/* Kept mounted while hidden, so the query and its hits survive a look at the other tabs. */}
-            {tabs.includes("search") && (
-              <div className={tab === "search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                <SearchPanel doc={doc} selected={chosenHit} onSelect={setHit} />
-              </div>
-            )}
-            {tab === "markdown" && (
-              <pre data-scroll-anchor className="relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed wrap-anywhere">
-                {markdown}
-              </pre>
-            )}
-            {tab === "json" && <JobJson jobId={parse.job_id} parseResultId={parse.parse_result_id} />}
-            </>
-              )
+              <RunTabs
+                tab={pane}
+                onTab={setPane}
+                configuration={<ParseSettings mode={mode} retrieval={latest ? doc.retrieval : null} />}
+                results={<>{process && current && notice}{result}</>}
+                explore={parse && current && doc.retrieval.enabled && <SearchPanel doc={doc} selected={chosenHit} onSelect={setHit} />}
+              />
             )}
             </div>
           }

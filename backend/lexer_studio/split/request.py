@@ -45,6 +45,21 @@ class CategoryRules:
         return {"path": f"/categories{path}", "message": message}
 
 
+class RequestBody:
+    @staticmethod
+    def read(body: bytes, fields: set[str]) -> dict:
+        """A request's JSON object with none but these fields, or 422 invalid_request."""
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict):
+            raise SplitError.invalid("The request body must be a JSON object.")
+        if unknown := sorted(set(data) - fields):
+            raise SplitError.invalid(f"Unknown fields: {', '.join(unknown)}.")
+        return data
+
+
 @dataclass(frozen=True)
 class SplitRequest:
     document_id: str
@@ -55,14 +70,7 @@ class SplitRequest:
     def read(cls, body: bytes) -> "SplitRequest":
         """From a request's body. 422 invalid_request when it has another shape, 400 invalid_categories with every
         issue when the categories break the rules. Runs of white space become one space, as in the prompts."""
-        try:
-            data = json.loads(body)
-        except (ValueError, RecursionError):
-            data = None
-        if not isinstance(data, dict):
-            raise SplitError.invalid("The request body must be a JSON object.")
-        if unknown := sorted(set(data) - {"document_id", "categories", "allow_uncategorized"}):
-            raise SplitError.invalid(f"Unknown fields: {', '.join(unknown)}.")
+        data = RequestBody.read(body, {"document_id", "categories", "allow_uncategorized"})
         document_id, categories = data.get("document_id"), data.get("categories")
         allow_uncategorized = data.get("allow_uncategorized", True)
         if not isinstance(document_id, str):

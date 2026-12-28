@@ -61,11 +61,12 @@ export function defaultCut(segments: SplitSegment[]) {
   return scores.length && scores.reduce((a, b) => a + b, 0) / scores.length < 90 ? 80 : 90;
 }
 
-/** The documents found of each category: in the order the categories were typed, uncategorized last and only if any. */
-export function byCategory(split: SplitOut): { name: string; segments: SplitSegment[] }[] {
+/** The documents found of each category: in the order the categories were typed, uncategorized last and only if any, or
+ *  `all` the categories a page may be in. */
+export function byCategory(split: SplitOut, all = false): { name: string; segments: SplitSegment[] }[] {
   const of = (name: string) => ({ name, segments: (split.segments ?? []).filter((s) => s.category === name) });
   const none = of(UNCATEGORIZED);
-  return [...split.categories.map((c) => of(c.name)), ...(none.segments.length ? [none] : [])];
+  return [...split.categories.map((c) => of(c.name)), ...(none.segments.length || (all && split.allow_uncategorized) ? [none] : [])];
 }
 
 const jsonLine = (fields: object) =>
@@ -107,13 +108,12 @@ export function splitCsv(split: SplitOut): string {
   const rows = segments.flatMap((s) => {
     const document = (seen.get(s.category) ?? 0) + 1;
     seen.set(s.category, document);
-    return s.pages.map((p) =>
-      [
-        p.page, csvText(s.category), document, p.confidence, p.score?.toFixed(2) ?? "",
-        ...(renumbered ? [p.original_page ?? p.page] : []),
-      ].join(","),
-    );
+    return s.pages.map((p) => [
+      p.page, csvText(s.category), document, p.confidence, p.score?.toFixed(2) ?? "",
+      ...(renumbered ? [p.original_page ?? p.page] : []),
+    ]);
   });
+  rows.sort((a, b) => Number(a[0]) - Number(b[0])); // a document can have pages of another between its own, moved by hand
   const header = `page,category,document,confidence,score${renumbered ? ",original_page" : ""}`;
-  return `\uFEFF${[header, ...rows].join("\r\n")}\r\n`; // the mark at the start tells Excel that the text is UTF-8
+  return `\uFEFF${[header, ...rows.map((r) => r.join(","))].join("\r\n")}\r\n`; // the mark at the start tells Excel that the text is UTF-8
 }

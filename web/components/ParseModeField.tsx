@@ -7,6 +7,20 @@ const PARSE_MODES: { mode: ParseMode; label: string; hint: string }[] = [
   { mode: "vision", label: "Vision", hint: "A vision model reads every page. Slower; best for scans and complex tables." },
 ];
 
+/** The mode a document was parsed with, for reading only. */
+export function ParsedWith({ mode }: { mode: ParseMode }) {
+  const option = PARSE_MODES.find((o) => o.mode === mode)!;
+  return (
+    <div className="space-y-2">
+      <p className="font-medium">Parsing</p>
+      <p className="rounded-xl p-3 edged">
+        <span className="block font-medium">{option.label}</span>
+        <span className="block text-xs text-ink-muted">{option.hint}</span>
+      </p>
+    </div>
+  );
+}
+
 /** The Fast / Vision choice. `unavailable`: modes that cannot be chosen, each with its reason. */
 export function ParseModeField({ id, name, mode, onChange, unavailable = {} }: {
   id: string;

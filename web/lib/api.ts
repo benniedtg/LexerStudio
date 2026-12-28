@@ -16,6 +16,7 @@ import type {
   Conversation,
   ConversationDetail,
   ModelServer,
+  MoveTo,
   Notebook,
   NotebookConfig,
   NotebookFile,
@@ -212,6 +213,10 @@ export const listExtractions = (docId: string) => api<ExtractionList>(`/document
 export const startSplit = (documentId: string, settings: SplitSettings) =>
   api<{ split: SplitSummary; job: Job; reused: boolean }>("/split", postJson({ document_id: documentId, ...settings }));
 export const getSplit = (id: string) => api<SplitOut>(`/splits/${id}`);
+export const movePage = (splitId: string, page: number, to: MoveTo) =>
+  api<SplitOut>(`/splits/${splitId}/moves`, postJson({ page, ...to }));
+/** Every page back where the split had it. */
+export const undoMoves = (splitId: string) => api<SplitOut>(`/splits/${splitId}/moves`, { method: "DELETE" });
 /** The document's newest split, or null when it has none. */
 export const newestSplit = (docId: string) =>
   api<{ splits: SplitSummary[] }>(`/documents/${docId}/splits?limit=1`).then((l) => l.splits[0] ?? null);
