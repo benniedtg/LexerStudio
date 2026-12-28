@@ -19,13 +19,13 @@ the helpers' (fanout.py) side by side, rather than on the whole document once ev
 the result (docs/parse-plan.md, Phase 4). A turned page is recognized in that same process.
 """
 
+import ctypes
 import logging
 import math
 import tempfile
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
-from statistics import median
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -44,10 +44,18 @@ log = logging.getLogger(__name__)
 # its cells read differently from their characters in position order.
 MAJORITY = 0.6
 MIN_CELLS = 10
-# Characters closer than this (times the character height) belong to one word.
+# Characters closer than this (times the height of the taller one: _gap) belong to one word.
 WORD_GAP = 0.2
+# ...unless a space stands between them: one the PDF prints always ends a word, and one pdfium adds between runs that lie
+# apart does from ADDED_SPACE_GAP on. Beside a character of another size it is as often what a subscript leaves ("x_j )")
+# below SUBSCRIPT_GAP. Measured on the PDFs at hand, 2026-12-28, against docling-parse's words.
+ADDED_SPACE_GAP = 0.04
+SUBSCRIPT_GAP = 0.1
+SAME_SIZE = 0.9  # the smaller character's height over the taller one's
 
-Chars = list[tuple[BoundingBox, str]]  # display frame, top-left origin
+# Display frame, top-left origin. The space after a character is kept with it ("r "): some fonts' spaces are narrower
+# than WORD_GAP (Aptos, Word's default font: 0.16 of the character height).
+Chars = list[tuple[BoundingBox, str]]
 
 
 def _direction(cell, page_height: float) -> int:
@@ -75,7 +83,8 @@ def _rotate(box: BoundingBox, turn: int, width: float, height: float) -> Boundin
 def _page_chars(pdf: pdfium.PdfDocument, page_no: int) -> dict[int, Chars]:
     """The page's characters with their boxes, in its display frame (the visible box, /Rotate applied), by the
     direction they run in that frame (as _direction); a character drawn twice at the same place (overprinted, see
-    engine._without_overprints) once."""
+    engine._without_overprints) once. The two characters of an "ff" ligature are one glyph, in one place, and both
+    stay."""
     with pypdfium2_lock:  # pdfium is not thread-safe; page images may still be rendering
         page = pdf[page_no - 1]
         # The crop box within the media box, as the page is rendered and sized. Not get_cropbox(): pdfium reads only the
@@ -83,37 +92,85 @@ def _page_chars(pdf: pdfium.PdfDocument, page_no: int) -> dict[int, Chars]:
         x0, y0, x1, y1 = page.get_bbox()
         rotation = page.get_rotation()
         textpage = page.get_textpage()
-        raw = []
+        after_blank = _after_blank(page)
+        raw, space, last = [], None, None  # space before this character: "printed", "added" (by pdfium) or None
         for i in range(textpage.count_chars()):
             text = textpage.get_text_range(i, 1).replace("\ufffe", "-")  # pdfium marks a hyphen ending a line
-            if text.strip():
-                angle = math.degrees(pdfium_c.FPDFText_GetCharAngle(textpage.raw, i))  # clockwise, in the page's frame
-                raw.append((textpage.get_charbox(i, loose=True), text, (round(angle / 90) * 90 + rotation) % 360))
+            if not text.strip():
+                if text and unicodedata.category(text) == "Zs" and space != "printed":
+                    space = "added" if pdfium_c.FPDFText_IsGenerated(textpage.raw, i) == 1 else "printed"
+                continue
+            angle = math.degrees(pdfium_c.FPDFText_GetCharAngle(textpage.raw, i))  # clockwise, in the page's frame
+            drawn = _address(pdfium_c.FPDFText_GetTextObject(textpage.raw, i))
+            if drawn != last and drawn in after_blank:
+                space = "printed"
+            raw.append((textpage.get_charbox(i, loose=True), text, (round(angle / 90) * 90 + rotation) % 360, drawn, space))
+            space, last = None, drawn
         textpage.close()
         page.close()
     w, h = x1 - x0, y1 - y0
     out: dict[int, Chars] = defaultdict(list)
     placed: dict[str, list[BoundingBox]] = defaultdict(list)
-    for (left, bottom, right, top), text, direction in raw:
+    previous = None  # the character just kept: its box, text, direction and text object
+    for (left, bottom, right, top), text, direction, drawn, space in raw:
+        before, previous = previous, None
         if not (x0 <= (left + right) / 2 <= x1 and y0 <= (bottom + top) / 2 <= y1):
             continue  # pdfium's text API ignores the crop box: another page's, on a spread cut in two (ingest)
         box = BoundingBox(l=left - x0, t=y1 - top, r=right - x0, b=y1 - bottom, coord_origin=CoordOrigin.TOPLEFT)
-        if any(
+        if space and before and before[2] == direction and _apart(space, before[0], box, (direction - rotation) % 360):
+            kept, character = out[direction][-1]
+            out[direction][-1] = (kept, character + " ")
+        ligature = before == (box, text, direction, drawn)
+        if not ligature and any(
             max(abs(box.l - b.l), abs(box.t - b.t), abs(box.r - b.r), abs(box.b - b.b)) <= engine.OVERPRINT_PT
             for b in placed[text]
         ):
             continue
         placed[text].append(box)
         out[direction].append((_rotate(box, rotation, w, h), text))
+        previous = (box, text, direction, drawn)
     return out
+
+
+def _address(text_object) -> int | None:
+    return ctypes.cast(text_object, ctypes.c_void_p).value
+
+
+def _after_blank(page: pdfium.PdfPage) -> set[int]:
+    """The text objects drawn right after a blank one: Word writes some spaces by themselves, and pdfium leaves those
+    out of the page's text."""
+    out, blank = set(), False
+    for text_object in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT]):
+        if blank:
+            out.add(_address(text_object.raw))
+        left, _, right, _ = text_object.get_bounds()
+        blank = left == right
+    return out
+
+
+def _height(box: BoundingBox, direction: int) -> float:
+    return box.b - box.t if direction in (0, 180) else box.r - box.l
+
+
+def _gap(before: BoundingBox, box: BoundingBox, direction: int = 0) -> float:
+    """How far after the character before it a character starts, in heights of the taller one, in text that runs in
+    `direction` (as _direction)."""
+    gap = {0: box.l - before.r, 90: box.t - before.b, 180: before.l - box.r, 270: before.t - box.b}[direction]
+    return gap / (max(_height(before, direction), _height(box, direction)) or 1.0)
+
+
+def _apart(space: str, before: BoundingBox, box: BoundingBox, direction: int) -> bool:
+    """Whether the space between two characters ends a word, where the gap is too narrow to end one by itself."""
+    small, large = sorted((_height(before, direction), _height(box, direction)))
+    added = ADDED_SPACE_GAP if small >= SAME_SIZE * large else SUBSCRIPT_GAP
+    return (added if space == "added" else -WORD_GAP) <= _gap(before, box, direction) <= WORD_GAP
 
 
 def _text(chars: Chars) -> str:
     """Text of characters by position: lines top to bottom (a character joins the line it overlaps by half its
-    height), left to right within a line, a space where the gap is wider than a letter's spacing."""
+    height), left to right within a line, a space where one is printed or the gap is wider than a letter's spacing."""
     if not chars:
         return ""
-    height = median(b.b - b.t for b, _ in chars) or 1.0
     lines: list[tuple[float, float, Chars]] = []  # top, bottom, characters
     for b, t in sorted(chars, key=lambda c: (c[0].t + c[0].b) / 2):
         for i, (top, bottom, members) in enumerate(lines):
@@ -127,10 +184,11 @@ def _text(chars: Chars) -> str:
     for _, _, members in sorted(lines, key=lambda line: line[0]):
         words, previous = "", None
         for b, t in sorted(members, key=lambda c: c[0].l):
-            if previous is not None and b.l - previous.r > WORD_GAP * height:
+            if previous is not None and not words.endswith(" ") and _gap(previous, b) > WORD_GAP:
                 words += " "
             words += t
             previous = b
+        words = words.rstrip()
         out += words if not out or out.endswith("-") else " " + words
     return out.strip()
 
