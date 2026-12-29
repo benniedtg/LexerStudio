@@ -77,9 +77,10 @@ _ADDED_COLUMNS = [
     ("splits", "moved_segments", "JSONB"),
 ]
 # Fills a column for the rows that existed before it was added, run once in the same change: (table, column) -> SQL.
-# Every parse before parse modes was fast; a vision parse made since names its mode in its stats.
+# Every parse before parse modes was Docling's (standard); a vision parse made since names its mode in its stats.
 _BACKFILLS = {
-    ("jobs", "mode"): "UPDATE jobs SET mode = COALESCE(stats->'processing'->>'mode', 'fast') WHERE kind = 'parse'",
+    ("jobs", "mode"): "UPDATE jobs SET mode = CASE WHEN stats->'processing'->>'mode' = 'vision' THEN 'vision' "
+                       "ELSE 'standard' END WHERE kind = 'parse'",
     # As jobs.enqueue_parse decides it: a notebook's file, a batch, an extraction or split made before the first parse.
     ("jobs", "feature"): """
         UPDATE jobs j SET feature = CASE
@@ -98,6 +99,19 @@ _BACKFILLS = {
             END
         WHERE j.kind IN ('parse', 'extract', 'split')""",
 }
+# "fast" named the Docling pipeline until 2026-12-29; it is "standard" now, and "fast" the rule-based reader. Run once: the
+# column's default still says "fast" until the last statement.
+_FAST_TO_STANDARD = [
+    """UPDATE documents SET parsing = '{"mode": "standard"}'::jsonb WHERE parsing->>'mode' = 'fast'""",
+    "UPDATE jobs SET mode = 'standard' WHERE mode = 'fast'",
+    """UPDATE notebooks SET config = jsonb_set(config, '{parsing,mode}', '"standard"')
+       WHERE config #>> '{parsing,mode}' = 'fast'""",
+    # A batch's settings are JSON, not JSONB, to keep the order of its schema's fields: changed as text.
+    """UPDATE processes SET settings =
+         replace(settings::text, '"parsing": {"mode": "fast"}', '"parsing": {"mode": "standard"}')::json
+       WHERE settings #>> '{parsing,mode}' = 'fast'""",
+    f"ALTER TABLE documents ALTER COLUMN parsing SET DEFAULT '{_DEFAULT_PARSING}'::jsonb",
+]
 # Constraints dropped since their table was created: (table, name). An attempt now publishes a preliminary and
 # a final result, which share the attempt's job and storage prefix. A chunk set's identity now includes its chunker
 # and summary model, then its file context and page summary model (uq_chunk_sets_identity_pages, which replaced
@@ -146,10 +160,15 @@ def init_db() -> None:
         indexes = {name for (name,) in conn.execute(text(
             "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"
         ))}
+        docling_is_fast = conn.scalar(text(
+            "SELECT column_default LIKE '%\"fast\"%' FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'documents' AND column_name = 'parsing'"
+        ))
         changes = [
             *(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {d}"
               for t, c, d in _ADDED_COLUMNS if (t, c) not in present),
             *(sql for column, sql in _BACKFILLS.items() if column not in present),
+            *(_FAST_TO_STANDARD if docling_is_fast else []),
             *(f"ALTER TABLE {t} DROP CONSTRAINT {name}" for t, name in _DROPPED_CONSTRAINTS if (t, name) in constraints),
             *(f"DROP INDEX {name}" for name in _DROPPED_INDEXES if name in indexes),
             *(definition for name, definition in _ADDED_INDEXES if name not in indexes),
@@ -232,7 +251,7 @@ class Document(Base):
         JSONB, default=lambda: EnhanceConfig().model_dump(),
         server_default=text(f"'{_DEFAULT_ENHANCE}'::jsonb"),
     )
-    parsing: Mapped[dict] = mapped_column(  # schema.ParseConfig: fast (Docling) or vision (a document VLM)
+    parsing: Mapped[dict] = mapped_column(  # schema.ParseConfig: fast (rules), standard (Docling) or vision (a document VLM)
         JSONB, default=lambda: ParseConfig().model_dump(),
         server_default=text(f"'{_DEFAULT_PARSING}'::jsonb"),
     )
@@ -350,7 +369,7 @@ class Job(Base):
     kind: Mapped[str] = mapped_column(String(20))
     # queued | running | succeeded | partial | failed | canceled
     status: Mapped[str] = mapped_column(String(20), default="queued")
-    mode: Mapped[str | None] = mapped_column(String(10))  # parse jobs: fast | vision, as queued; None for other kinds
+    mode: Mapped[str | None] = mapped_column(String(10))  # parse jobs: their ParseMode, as queued; None for other kinds
     # What the user started: parse | extract | split | notebook. The parse behind an extraction has "extract", so it is
     # in no Parse history and no count of pages parsed (history/). None for index jobs.
     feature: Mapped[str | None] = mapped_column(String(10))

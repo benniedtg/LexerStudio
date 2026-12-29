@@ -53,7 +53,7 @@ export function BatchProcessForm({ kind }: { kind: BatchKind }) {
   const submission = useRef<{ body: string; key: string } | null>(null);
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [mode, setMode] = useState<ParseMode>("fast");
+  const [mode, setMode] = useState<ParseMode>("standard");
   const [retrieval, setRetrieval] = useState<RetrievalConfig>(DEFAULT_RETRIEVAL);
   const [schema, setSchema] = useState<string | null>(null);
   const [instructions, setInstructions] = useState("");

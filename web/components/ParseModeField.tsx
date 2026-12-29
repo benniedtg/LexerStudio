@@ -3,9 +3,12 @@
 import type { ParseMode } from "@/lib/types";
 
 const PARSE_MODES: { mode: ParseMode; label: string; hint: string }[] = [
-  { mode: "fast", label: "Fast", hint: "Fastest option. Best for simple, text-only documents." },
+  { mode: "fast", label: "Fast", hint: "Fastest option, no AI model. Best for simple, text-only PDFs; cannot read scans." },
+  { mode: "standard", label: "Standard", hint: "Reads tables, figures and scans." },
   { mode: "vision", label: "Vision", hint: "A vision model reads every page. Slower; best for scans and complex tables." },
 ];
+
+export const MODE_LABELS = Object.fromEntries(PARSE_MODES.map((o) => [o.mode, o.label])) as Record<ParseMode, string>;
 
 /** The mode a document was parsed with, for reading only. */
 export function ParsedWith({ mode }: { mode: ParseMode }) {
@@ -21,7 +24,7 @@ export function ParsedWith({ mode }: { mode: ParseMode }) {
   );
 }
 
-/** The Fast / Vision choice. `unavailable`: modes that cannot be chosen, each with its reason. */
+/** The choice of parse mode. `unavailable`: modes that cannot be chosen, each with its reason. */
 export function ParseModeField({ id, name, mode, onChange, unavailable = {} }: {
   id: string;
   name: string;
@@ -32,7 +35,7 @@ export function ParseModeField({ id, name, mode, onChange, unavailable = {} }: {
   return (
     <div role="radiogroup" aria-labelledby={id} className="space-y-2">
       <p id={id} className="font-medium">Parsing</p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {PARSE_MODES.map((option) => {
           const reason = unavailable[option.mode];
           return (

@@ -31,7 +31,7 @@ def parse_document(
     pool: "ChunkPool | FanOut | None" = None,
     recipe: bool = False,
     classify_figures: bool = False,
-    mode: str = "fast",
+    mode: str = "standard",
 ) -> ParseResponse:
     """Ingest -> split spreads -> orient -> deskew -> Docling (+ quality gate) -> ParseResponse, rendering page images
     alongside.
@@ -44,8 +44,15 @@ def parse_document(
     on_progress gets each stage as it starts, with the work left (eta.py). With a pool, its processes convert the
     chunks (engine.convert) and check their tables (sideways.py), and read every page's orientation and a scan's
     skew first (ingest.prepare); otherwise this process does.
-    mode: "fast" (this pipeline) or "vision" (a document VLM reads the pages: vlmparse/pipeline.py).
+    mode: "standard" (this pipeline), "fast" (rules over the PDF's own characters: fastmode/parser.py) or "vision" (a
+    document VLM reads the pages: vlmparse/pipeline.py).
     """
+    if mode == "fast":
+        from lexer_studio.fastmode.parser import FastParser
+
+        return FastParser(workdir, document_id=document_id, job_id=job_id).parse(
+            data, content_type, deadline_for=deadline_for, on_progress=on_progress
+        )
     if mode == "vision":
         from lexer_studio.vlmparse.pipeline import parse_document_vlm
 
@@ -102,7 +109,7 @@ def parse_document(
         )
         timed_out = next((r for r in runs if r.timed_out), None)
         out.processing = Processing(
-            mode="fast",
+            mode="standard",
             budget_s=deadline.budget_s,
             page_count=deadline.pages,
             elapsed_s=round(deadline.elapsed(), 2),

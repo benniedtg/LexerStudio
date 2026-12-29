@@ -4,7 +4,7 @@ p95, and how long the model server was up, through the API as a user's notebook 
 
 Run it on the host, from any folder, with the stack up:
 
-  python3 measure_notebook.py --data DIR [--modes fast,vision] [--sets golden,check] [--json OUT] [--keep]
+  python3 measure_notebook.py --data DIR [--modes standard,vision] [--sets golden,check] [--json OUT] [--keep]
 
 --data is a copy of backend/tests/fixtures with notebook_golden.json, notebook_chat_golden.json, notebook_check.json
 and the PDFs they name under generated/. Synthetic files and questions only.
@@ -207,7 +207,7 @@ def find_key(compose: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, required=True, help="a copy of backend/tests/fixtures")
-    parser.add_argument("--modes", default="fast,vision", help="parse modes, comma-separated (default fast,vision)")
+    parser.add_argument("--modes", default="standard,vision", help="parse modes, comma-separated (default standard,vision)")
     parser.add_argument("--sets", default="golden,check", help="question sets, comma-separated (default golden,check)")
     parser.add_argument("--api", default="http://127.0.0.1:8000", help="the API's address")
     parser.add_argument("--compose", default="/root/docintel", help="the stack's folder, to read the key from")
@@ -216,8 +216,8 @@ def main() -> None:
     parser.add_argument("--keep", action="store_true", help="leave the notebooks")
     args = parser.parse_args()
     modes, sets = args.modes.split(","), args.sets.split(",")
-    if set(modes) - {"fast", "vision"} or set(sets) - set(SETS):
-        sys.exit("--modes takes fast and vision; --sets takes golden and check.")
+    if set(modes) - {"standard", "vision"} or set(sets) - set(SETS):
+        sys.exit("--modes takes standard and vision; --sets takes golden and check.")
     loaded = {}
     for name in sets:
         golden, chat = (json.loads((args.data / f).read_text()) for f in SETS[name])

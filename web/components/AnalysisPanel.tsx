@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 
+import { MODE_LABELS } from "@/components/ParseModeField";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, getExtraction, getJob, getParseResult, getSplit, isActive, jobProgress, stageLabel } from "@/lib/api";
 import { pageRanges, STEP_NAMES } from "@/lib/passes";
@@ -244,7 +245,7 @@ function Details({ doc, job, parse, isLatest }: { doc: DocumentInfo; job: Job; p
       <Timing job={job}>{!reused && steps(parse).map(([name, time]) => <Row key={name} name={name}>{time}</Row>)}</Timing>
       <Section title="Settings">
         <Row name="Parse mode">
-          {mode === "vision" ? "Vision" : "Fast"}
+          {MODE_LABELS[mode ?? "standard"]}
           {reader && ` (${reader})`}
         </Row>
         {/* Only the document's current settings are kept, and those are its latest job's. */}

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BlockType = Literal[
     "Title", "Section Header", "Header", "Footer", "Text", "Table", "Figure", "Key Value", "List Item", "Checkbox"
@@ -11,7 +11,10 @@ BlockType = Literal[
 TextSource = Literal["native", "ocr", "mixed", "none"]
 TableFormat = Literal["markdown", "html"]
 EnhanceScope = Literal["text", "table", "figure"]
-PassStage = Literal["primary", "tables", "ocr_fallback", "vlm", "vlm_parse"]
+PassStage = Literal["primary", "tables", "ocr_fallback", "vlm", "vlm_parse", "text"]
+# How a document's pages are read. fast: rules over the PDF's own characters, no model (fastmode/). standard: Docling.
+# vision: a document VLM.
+ParseMode = Literal["fast", "standard", "vision"]
 ChunkKind = Literal["chunk", "table_row", "figure"]
 
 
@@ -159,10 +162,11 @@ class EnhanceConfig(BaseModel):
 
 
 class ParseConfig(BaseModel):
-    """How a document's pages are read. fast: the Docling pipeline. vision: a document VLM reads every page (a page
-    it cannot read falls back to Docling)."""
+    """How a document's pages are read. fast: by rules from the PDF's own characters; a scan is refused (no_text).
+    standard: the Docling pipeline. vision: a document VLM reads every page (a page it cannot read falls back to
+    Docling)."""
 
-    mode: Literal["fast", "vision"] = "fast"
+    mode: ParseMode = "standard"
 
 
 class ParseIn(BaseModel):
@@ -261,6 +265,7 @@ class PageInfo(BaseModel):
     text_source: TextSource
     error: PageError | None = None
     scores: PageScores
+    text: str | None = None  # fast mode: the whole page as fixed-width text, laid out as printed
 
 
 class RunError(BaseModel):
@@ -287,7 +292,7 @@ class PassInfo(BaseModel):
 class Processing(BaseModel):
     """How the time budget was spent."""
 
-    mode: Literal["fast", "vision"] = "fast"  # the parse mode that made this result (the document's setting can change)
+    mode: ParseMode = "standard"  # the parse mode that made this result (the document's setting can change)
     budget_s: float
     page_count: int
     elapsed_s: float
@@ -299,6 +304,13 @@ class Processing(BaseModel):
     spreads_split: int = 0  # two-page spreads cut into their pages (ingest.split_spreads)
     passes: list[PassInfo]
     timeout_stage: str | None  # the first pass that ran out of time, e.g. "primary pages 1-206"
+
+    @model_validator(mode="after")
+    def _docling_was_called_fast(self) -> "Processing":
+        """Until 2026-12-29 "fast" named the Docling pipeline: results stored before then say so."""
+        if self.mode == "fast" and any(p.stage != "text" for p in self.passes):
+            self.mode = "standard"
+        return self
 
 
 class ParseResponse(BaseModel):
@@ -328,7 +340,7 @@ class JobOut(BaseModel):
     id: str
     document_id: str
     kind: str
-    mode: Literal["fast", "vision"] | None = None  # parse jobs: the parse mode they were queued with
+    mode: ParseMode | None = None  # parse jobs: the parse mode they were queued with
     status: str
     attempts: int
     error: ErrorOut | None

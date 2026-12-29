@@ -78,7 +78,7 @@ def docling(tmp_path_factory):
                 patch.setattr(VlmClient, "__init__", forbidden)
                 patch.setattr(vlm_client, "from_settings", forbidden)
                 patch.setattr(vlm_pipeline, "parse_document_vlm", forbidden)
-                cache[stem] = (parse_vlm(stem, tmp_path_factory.mktemp(f"docling_{stem}"), None, mode="fast"), made)
+                cache[stem] = (parse_vlm(stem, tmp_path_factory.mktemp(f"docling_{stem}"), None, mode="standard"), made)
         return cache[stem][0]
 
     get.made = made
@@ -206,7 +206,7 @@ def test_a_page_the_model_read_keeps_the_text_layers_characters(vlm):
 def test_the_default_mode_never_reaches_the_vlm_code(docling):
     response = docling("lab_report_s1")
 
-    assert response.processing.mode == "fast"
+    assert response.processing.mode == "standard"
     assert docling.made == []
     assert {p.stage for p in response.processing.passes} == {"primary"}
     assert all(p.model is None for p in response.processing.passes)

@@ -78,8 +78,8 @@ def reusable(session: Session, doc: Document) -> dict | None:
     as {"id", "prefix", "version"}; None if there is none or the document has a result already."""
     if doc.latest_parse_result_id is not None:
         return None
-    identity = enhance_identity(EnhanceConfig.model_validate(doc.enhance))
     mode = ParseConfig.model_validate(doc.parsing).mode
+    identity = enhance_identity(EnhanceConfig.model_validate(doc.enhance), mode)
     row = session.execute(
         select(ParseResult.id, ParseResult.storage_prefix, ParseResult.parse_version)
         .join(Document, Document.id == ParseResult.document_id)
@@ -95,9 +95,10 @@ def reusable(session: Session, doc: Document) -> dict | None:
     return {"id": row.id, "prefix": row.storage_prefix, "version": row.parse_version} if row else None
 
 
-def enhance_identity(config: EnhanceConfig) -> dict:
-    """Compare the settings that made the immutable result, including whether a VLM actually ran."""
-    active = bool(settings.vlm_url) and config.enabled
+def enhance_identity(config: EnhanceConfig, mode: str = "standard") -> dict:
+    """Compare the settings that made the immutable result, including whether a VLM actually ran. In fast mode none
+    does, whatever the settings say."""
+    active = bool(settings.vlm_url) and config.enabled and mode != "fast"
     return {
         "summarize_figures": config.summarize_figures,
         "correct": sorted(set(config.correct)),
@@ -130,8 +131,8 @@ def process(job: jobs.ClaimedJob, converter: Converter | InlineConverter | None)
             return
         content_type = doc.content_type
         reuse = reusable(session, doc)
-        enhancement = enhance_identity(EnhanceConfig.model_validate(doc.enhance))
         mode = ParseConfig.model_validate(doc.parsing).mode
+        enhancement = enhance_identity(EnhanceConfig.model_validate(doc.enhance), mode)
         pages = doc.page_count or 0
         # End the read transaction before the long conversion: Postgres now() is the transaction's start time,
         # and the lease checks and timestamps in jobs must see the time of the write.
@@ -185,6 +186,8 @@ def ran_on(stats: dict) -> str:
     if "reused_from" in stats:
         return f"copied from {stats['reused_from']}"
     processing = stats.get("processing") or {}
+    if processing.get("mode") == "fast":
+        return "CPU (fast: rules, no model)"
     if processing.get("mode") == "vision":
         read = [p for p in processing.get("passes", []) if p["stage"] == "vlm_parse"]
         count = sum(p["pages"][1] - p["pages"][0] + 1 for p in read)

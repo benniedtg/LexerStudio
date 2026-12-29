@@ -1453,10 +1453,10 @@ def parsed_folder(mode: str | None) -> str:
     return "parsed-vision" if mode == "vision" else "parsed"
 
 
-def cached_parse(item: dict, root: Path, parse=None, mode: str | None = "fast"):
+def cached_parse(item: dict, root: Path, parse=None, mode: str | None = "standard"):
     """(ParseResponse, "cached" | "parsed", seconds): the cached parse when its PDF hash and the mode's parse version
     match, else a fresh one (eval_search.parse, in `mode`) written to the cache."""
-    mode = mode or "fast"
+    mode = mode or "standard"
     from lexer_studio.parse.version import parse_version
     from lexer_studio.schema import ParseResponse
 
@@ -1956,7 +1956,7 @@ def try_items(files: list[Path]) -> list[dict]:
     return out
 
 
-def make_try_parse(root: Path, sha: str, mode: str | None = "fast"):
+def make_try_parse(root: Path, sha: str, mode: str | None = "standard"):
     """eval_search.parse's stand-in that keeps the page images and normalized.pdf in <root>/parsed/<sha>.work
     (parsed-vision for the vision mode)."""
 
@@ -1970,7 +1970,7 @@ def make_try_parse(root: Path, sha: str, mode: str | None = "fast"):
             raise ValueError("not a PDF, PNG, JPEG or TIFF file")
         work = root / parsed_folder(mode) / f"{sha}.work"
         shutil.rmtree(work, ignore_errors=True)
-        return parse_document(data, content_type, work, document_id="eval", job_id="eval", mode=mode or "fast")
+        return parse_document(data, content_type, work, document_id="eval", job_id="eval", mode=mode or "standard")
 
     return parse
 
@@ -2100,7 +2100,7 @@ def try_summary_line(doc: dict, response: dict) -> str:
 
 def try_documents(
     items: list[dict], compiled, instructions: str | None, out: Path, *, overlay: bool = False,
-    as_json: bool = False, session_factory=None, parse=None, say=print, parse_mode: str | None = "fast",
+    as_json: bool = False, session_factory=None, parse=None, say=print, parse_mode: str | None = "standard",
 ) -> int:
     """Parse (cached), extract and write/print each document; returns 0, or 1 when a document could not be parsed
     or extracted. Raises models.ModelServerUnavailable. `session_factory` is called only for a search document."""
@@ -2263,7 +2263,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--instruction", type=Path, help="a file whose text replaces the prompt's instruction")
     p.add_argument("--lists", action="store_true",
                    help="score lists: the version-2 golden files (extract_golden_lists, labels-lists)")
-    p.add_argument("--parse-mode", choices=("fast", "vision"), default="fast",
+    p.add_argument("--parse-mode", choices=("standard", "vision"), default="standard",
                    help="how documents are parsed: fast (Docling) or vision (the document VLM; needs "
                         "LEXER_STUDIO_VLM_PARSER_URL); each mode has its own parse cache")
     p.add_argument("--parse-only", action="store_true", help="fill the parse cache and stop")
@@ -2419,7 +2419,7 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
-def parse_only(items: list[dict], root: Path, mode: str | None = "fast") -> int:
+def parse_only(items: list[dict], root: Path, mode: str | None = "standard") -> int:
     for item in items:
         try:
             response, how, seconds = cached_parse(item, root, mode=mode)
@@ -2440,7 +2440,7 @@ def run_main(items, root, recorder, run_dir, args, session_factory) -> int:
             if (results / result_name(item["stem"], repeat)).exists():
                 continue
             try:
-                response, _, _ = cached_parse(item, root, mode=getattr(args, "parse_mode", "fast"))
+                response, _, _ = cached_parse(item, root, mode=getattr(args, "parse_mode", "standard"))
             except Exception as e:  # noqa: BLE001
                 print(f"[{done}/{total}] {item['stem']}: parse failed ({type(e).__name__})")
                 continue
@@ -2463,7 +2463,7 @@ def run_main(items, root, recorder, run_dir, args, session_factory) -> int:
 def probe_main(items, root, recorder, run_dir, args) -> int:
     per_doc = {}
     for item in items:
-        response, _, _ = cached_parse(item, root, mode=getattr(args, "parse_mode", "fast"))
+        response, _, _ = cached_parse(item, root, mode=getattr(args, "parse_mode", "standard"))
         per_doc[item["stem"]] = probe_document(item, response, recorder, args.rounds)
         print(f"{item['stem']}: " + (per_doc[item["stem"]]["skipped"] or f"{args.rounds} rounds"))
     summary = {"probe": probe_summary(per_doc)}

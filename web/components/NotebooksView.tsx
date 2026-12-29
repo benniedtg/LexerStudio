@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { NotebookActions } from "@/components/NotebookActions";
+import { MODE_LABELS } from "@/components/ParseModeField";
 import { listNotebooks } from "@/lib/api";
 import { processing, STATUS_LABEL, STATUS_STYLE, totalFiles } from "@/lib/notebook";
 import type { FileStatus, Notebook } from "@/lib/types";
@@ -120,7 +121,7 @@ export function NotebooksView() {
                       <Link href={`/notebooks/${n.id}`} className="font-medium text-ink hover:text-accent">
                         {n.name}
                       </Link>
-                      <div className="text-xs text-ink-muted">{n.config.parsing.mode === "vision" ? "Vision" : "Fast"} parsing</div>
+                      <div className="text-xs text-ink-muted">{MODE_LABELS[n.config.parsing.mode]} parsing</div>
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{totalFiles(n.file_counts)}</td>
                     <td className="px-4 py-2.5">
