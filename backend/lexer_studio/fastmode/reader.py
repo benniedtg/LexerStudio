@@ -40,6 +40,7 @@ class PageText:
     rotation: int  # the /Rotate that shows the page upright
     texts: list[Text]
     problem: str | None = None  # why the page has no text to use
+    bookmarks: tuple[str, ...] = ()  # the titles of the PDF's bookmarks that lead here
 
     def shown(self, text: Text, box: Box) -> Box:
         """A box of `text`, on the page as shown."""
@@ -74,6 +75,7 @@ class PageReader:
         self._rect, self._flags = pdfium_c.FS_RECTF(), ctypes.c_int()
         self._name = ctypes.create_string_buffer(128)
         self._fonts: dict[bytes, tuple[bool, bool]] = {}
+        self._bookmarks = self._outline()
 
     @staticmethod
     def turned(box: Box, turn: int, width: float, height: float) -> Box:
@@ -109,7 +111,18 @@ class PageReader:
         across = rotation in (90, 270)
         return PageText(
             number, height if across else width, width if across else height, rotation, [] if problem else texts, problem,
+            tuple(self._bookmarks.get(number, ())),
         )
+
+    def _outline(self) -> dict[int, list[str]]:
+        """The bookmarks' titles, by the page they lead to."""
+        found: dict[int, list[str]] = {}
+        with pypdfium2_lock:
+            for bookmark in self.pdf.get_toc():
+                index = dest.get_index() if (dest := bookmark.get_dest()) else None
+                if index is not None:
+                    found.setdefault(index + 1, []).append(bookmark.get_title())
+        return found
 
     def _texts(self, raw, x0: float, y1: float, width: float, height: float) -> list[Text]:
         """The page's characters as pieces, by direction."""

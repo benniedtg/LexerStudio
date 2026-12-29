@@ -25,11 +25,11 @@ has them as plain lines, which another viewer may run together.
 |---|---|---|
 | Characters to pieces | `reader.py` | pdfium gives each character and its box. A gap wider than 0.9 of the text's height ends a piece. Filled-in form fields are read too; text drawn twice is kept once; a slanted watermark stays apart |
 | Which way is up | `reader.py` | the direction of most characters in long lines |
-| Headers and footers | `margins.py` | near the top or bottom edge, set off from the text, and either a page number or back on page after page |
+| Headers and footers | `margins.py` | near the top or bottom edge, set off from the text, and either a page number or the same words on at least three pages. A line that stands there once stays in the text |
 | Columns | `layout.py` | an empty gutter with running text on both sides. A table's columns are not cut: their cells do not fill the width |
 | Side-by-side boxes | `layout.py` | two boxes whose lines do not pair up into rows are read one after the other |
 | Lines and rows | `piece.py` | pieces that overlap by height; two or more on a line make a table row |
-| Paragraphs, headings, lists | `blocks.py` | line spacing, text size, bold, numbering, bullets. A single line with gaps under two line heights is justified text, not a table row |
+| Paragraphs, headings, lists | `blocks.py` | line spacing, text size, bold, numbering, bullets, and the PDF's bookmarks. A numbered line ("5. Annual Quota.") is a heading when a section before or after it has a title in the same style, with text between them; otherwise it is a list item. A clause in capitals that runs over its line is a paragraph. A single line with gaps under two line heights is justified text, not a table row |
 | Spatial text | `grid.py` | position divided by the usual character width; pieces that share a left or right edge share a text column |
 
 `parser.py` runs the steps. The shared-edge grid and the table guard on columns are ideas from
@@ -50,16 +50,16 @@ and Studio offers to parse it in Standard mode.
 
 ## Results
 
-Measured 2026-12-29 on a Mac, one process, against saved Docling results of the same PDFs. **Docling's reading is not the
+Measured 2026-12-30 on a Mac, one process, against saved Docling results of the same PDFs. **Docling's reading is not the
 truth**, so a difference can be either one's mistake.
 
 | | 20 PDFs the rules were tuned on (766 pages) | PDFs not used to tune the columns and grid (322 pages) |
 |---|---|---|
-| Time for each page, reading only | 9.7 ms | 5.9 ms |
+| Time for each page, reading only | 10.1 ms | 6.1 ms |
 | Words that Docling has too | 99.4% | 99.3% |
 | Neighbouring words in the same order | 98.3% | 99.4% |
-| Docling's headings found / ours that Docling has | 72% / 79% | 82% / 90% |
-| Docling's headers and footers found / ours that Docling has | 66% / 81% | 87% / 83% |
+| Docling's headings found / ours that Docling has | 74% / 80% | 83% / 89% |
+| Docling's headers and footers found / ours that Docling has | 66% / 83% | 87% / 83% |
 | Table cells kept apart on their row's line | 82% | 91% |
 | Pages reported as unreadable | 0 | 14, all scans |
 
@@ -78,7 +78,7 @@ cd backend && uv run python tools/eval_fast_mode.py PDF_DIR RESULT_DIR
 
 ## Known limits
 
-- **Headings without a sign of their own** are missed: same size as the text, not bold, not numbered. A heading that
+- **Headings without a sign of their own** are missed: same size as the text, not bold, not numbered, no bookmark. A heading that
   runs on into its paragraph is read as text.
 - **Bold short lines that are not headings** (a name in a letter, an author) are taken as headings.
 - **Page headers of Acts** that change with each section are found less than half the time.

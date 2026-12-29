@@ -7,6 +7,7 @@ import re
 import pypdfium2 as pdfium
 import pytest
 from reportlab.lib.pagesizes import letter
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
 
 from lexer_studio.errors import ErrorCode, ProcessingError
@@ -269,6 +270,38 @@ def test_headings_at_the_top_of_pages_are_not_running_headers():
     assert _contents(blocks, "Footer") == [t for n in range(1, 7) for t in ("Depot handbook", str(n))]
 
 
+def test_a_header_whose_lines_change_with_the_section_is_one_header():
+    """As Acts print it: some of its lines come back, the others are new on the page."""
+    def paint(c):
+        for number, division in enumerate(["Objects", "Definitions", "Planning", "Audit"], 1):
+            for k, text in enumerate(["Chapter 2 Entities", f"Division {number} {division}"]):
+                c.drawString(72, 760 - 13 * k, text)
+            for k, text in enumerate(PROSE):
+                c.drawString(72, 700 - 13 * k, text)
+            c.showPage()
+
+    _, blocks, _ = _read(_draw(paint))
+    assert _contents(blocks, "Header")[:2] == ["Chapter 2 Entities", "Division 1 Objects"]
+    assert len(_contents(blocks, "Header")) == 8
+
+
+def test_a_line_larger_than_the_text_is_a_footer_when_its_very_words_come_back():
+    def paint(c):
+        for number in range(1, 5):
+            c.setFont("Helvetica", 16)
+            c.drawString(72, 740, f"Chapter {number}")
+            c.setFont("Helvetica", 9)
+            for k, text in enumerate(PROSE):
+                c.drawString(72, 700 - 13 * k, text)
+            c.setFont("Helvetica", 12)
+            c.drawString(72, 30, "Source: DEPOT INC., 10-Q, 5/20/2014")
+            c.showPage()
+
+    _, blocks, _ = _read(_draw(paint))
+    assert _contents(blocks, "Title", "Section Header") == [f"Chapter {n}" for n in range(1, 5)]
+    assert _contents(blocks, "Footer") == ["Source: DEPOT INC., 10-Q, 5/20/2014"] * 4
+
+
 def test_a_table_header_repeated_on_every_page_stays_in_the_text():
     def paint(c):
         for number in range(1, 5):
@@ -279,6 +312,100 @@ def test_a_table_header_repeated_on_every_page_stays_in_the_text():
     _, blocks, _ = _read(_draw(paint))
     assert _contents(blocks, "Header") == [f"Tax invoice TX85618, page {n}" for n in range(1, 5)]
     assert sum(b.content.startswith("Description") for b in blocks) == 4
+
+
+def test_a_line_that_stands_once_at_the_top_of_a_page_stays_in_the_text():
+    """Set off from the text at the same height on every page, but never the same words: titles and body lines."""
+    firsts = ["4. Duties of Company.", "SCHEDULE A", "List Pricing for Technology shall be as follows:", "11. Notices."]
+
+    def paint(c):
+        for number, first in enumerate(firsts, 1):
+            c.setFont("Helvetica" if first.startswith("List") else "Helvetica-Bold", 11)
+            c.drawString(72, 720, first)
+            c.setFont("Helvetica", 11)
+            for k, text in enumerate(PROSE):
+                c.drawString(72, 690 - 13 * k, text)
+            c.drawString(72, 30, f"Page {number}")
+            c.showPage()
+
+    _, blocks, _ = _read(_draw(paint))
+    assert _contents(blocks, "Header") == []
+    assert [c for c in _contents(blocks) if c in firsts] == firsts
+    assert "SCHEDULE A" in _contents(blocks, "Section Header", "Title")
+    assert _contents(blocks, "Footer") == [f"Page {n}" for n in range(1, 5)]
+
+
+def _printed(*paragraphs: list[str], bold: str = "-") -> list:
+    """The blocks of a page with these paragraphs; the lines that match `bold` are."""
+    def paint(c):
+        y = 740
+        for lines in paragraphs:
+            for text in lines:
+                c.setFont("Helvetica-Bold" if re.match(bold, text) else "Helvetica", 11)
+                c.drawString(72, y, text)
+                y -= 13
+            y -= 13
+
+    return _read(_draw(paint))[1]
+
+
+@pytest.mark.parametrize("bold", [r"\d", "-"])
+def test_numbered_titles_that_look_the_same_are_headings(bold):
+    blocks = _printed(
+        ["4. Duties of Company."], PROSE, ["5. Annual Quota."], ["(a) The first year."], ["6. Territory."], PROSE,
+        ["7. Notices. A section whose title runs into its text is not one of them."], ["8. Term."], PROSE, bold=bold,
+    )
+    assert [(b.content, b.level) for b in blocks if b.type == "Section Header"] == [
+        ("4. Duties of Company.", 1), ("5. Annual Quota.", 1), ("6. Territory.", 1), ("8. Term.", 1),
+    ]
+
+
+@pytest.mark.parametrize("bold", [".", "-"])
+@pytest.mark.parametrize("paragraphs", [
+    [["1. Apples."], ["2. Pears."], ["3. Plums."]],
+    [["1. Apples."], ["2. Pears that were picked in the week before the", "market, and are kept cold."], ["3. Plums."]],
+    [["5. Bring the signed form."], PROSE],  # the only one
+])
+def test_numbered_lines_without_that_evidence_stay_list_items(paragraphs, bold):
+    found = _contents(_printed(*paragraphs, bold=bold), "List Item")
+    assert found == [" ".join(lines) for lines in paragraphs if lines is not PROSE]
+
+
+def test_a_bookmark_makes_a_numbered_line_a_heading():
+    def paint(c):
+        c.setFont("Helvetica", 11)
+        c.drawString(72, 720, "5. Annual Quota.")
+        c.bookmarkPage("quota")
+        c.addOutlineEntry("5. Annual Quota", "quota", 0)
+        c.drawString(72, 694, "6. Bring the signed form.")
+        for k, text in enumerate(PROSE):
+            c.drawString(72, 668 - 13 * k, text)
+
+    _, blocks, _ = _read(_draw(paint))
+    assert [b.content for b in blocks if b.type in ("Title", "Section Header")] == ["5. Annual Quota."]
+    assert _contents(blocks, "List Item") == ["6. Bring the signed form."]
+
+
+@pytest.mark.parametrize("font", ["Helvetica", "Helvetica-Bold"])
+def test_a_clause_in_capitals_is_one_paragraph(font):
+    clause = (
+        "16.4 SOME STATES AND/OR COUNTRIES DO NOT ALLOW THE EXCLUSION OF IMPLIED WARRANTIES, SO THE ABOVE MAY NOT "
+        "APPLY TO YOU. THIS WARRANTY GIVES YOU SPECIFIC LEGAL RIGHTS."
+    )
+
+    def paint(c):
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(250, 740, "SCHEDULE A")
+        c.setFont(font, 11)
+        for k, text in enumerate(simpleSplit(clause, font, 11, 450)):
+            c.drawString(90 if k else 72, 700 - 13 * k, text)
+        c.setFont("Helvetica", 11)
+        for k, text in enumerate(PROSE):
+            c.drawString(72, 620 - 13 * k, text)
+
+    _, blocks, _ = _read(_draw(paint))
+    assert _contents(blocks, "Title", "Section Header") == ["SCHEDULE A"]
+    assert clause in _contents(blocks, "Text")
 
 
 def test_numbered_headings_without_bold():

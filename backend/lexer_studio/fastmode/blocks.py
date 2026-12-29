@@ -55,6 +55,10 @@ class Headings:
         # "III. RESULTS", "2.1 DATA" and an italic "B. Data": how papers without bold headings set them
         return text.isupper() or (all(p.italic for p in line.pieces) and bool(self.LETTERED.match(text)))
 
+    def is_paragraph(self, line: Line, text: str) -> bool:
+        """Whether a line that looks like a heading starts a longer `text`: a clause in capitals or in bold."""
+        return line.main.size < self.LARGE * self.body and (len(text.split()) > self.MAX_WORDS or text[-1] in ".,;")
+
     def rank(self, headings: list[tuple[Block, Line]]) -> None:
         """Set the headings' levels: a numbered one's depth ("2.1" is 2), else where its style stands among the
         document's heading styles. The largest one on the first page, if larger than the rest there, is the title."""
@@ -89,10 +93,12 @@ class Blocks:
     SHORT = 0.85  # of the paragraph's width: a line ending before this, with a full stop, ends it
     STRETCHED = 2  # line heights: the widest a word space gets in a justified line; between cells it is wider
 
+    TITLE_NUMBER = re.compile(r"(\d{1,3})\.\s")
+
     def __init__(self, headings: Headings):
         self.headings = headings
         self.found: list[Block] = []
-        self._ranked: list[tuple[Block, Line]] = []
+        self._paragraphs: list[tuple[int, list[Line]]] = []  # where each stands in `found`, and its lines
         self._count: Counter = Counter()
 
     def add_margin(self, page: PageText, lines: list[Line], kind: BlockType) -> None:
@@ -104,6 +110,7 @@ class Blocks:
         """One part of the page, its lines read from top to bottom. `grid` lays out its table rows."""
         lines = Line.group(pieces)
         self._close = self._spacing(lines)
+        self._right = max(line.box[2] for line in lines)
         k = 0
         while k < len(lines):
             end = self._rows_end(lines, k)
@@ -121,8 +128,35 @@ class Blocks:
             self._add(page, text, "Text", p.text, [Line([p])])
 
     def finish(self) -> list[Block]:
-        self.headings.rank(self._ranked)
+        self._find_titles()
+        self.headings.rank([
+            (self.found[k], lines[0]) for k, lines in self._paragraphs if self.found[k].type == "Section Header"
+        ])
         return self.found
+
+    def _find_titles(self) -> None:
+        """A short numbered line ("5. Annual Quota.") is a list item until a section before or after it has a title in
+        the same style. Two such titles have text between them, or at least the points of the first one's section; a
+        list's items have nothing between them, or longer items."""
+        last: dict[tuple, tuple[int, int]] = {}  # of each style: the latest numbered title's number, and its place
+        for k, lines in self._paragraphs:
+            block, line = self.found[k], lines[0]
+            number = self.TITLE_NUMBER.match(block.content)
+            if len(lines) > 1 or not number or len(line.text.split()) > self.headings.MAX_BOLD_WORDS:
+                continue
+            style = round(line.main.size), line.main.bold, line.main.italic, line.text.isupper()
+            before, last[style] = last.get(style), (int(number[1]), k)
+            between = {b.type for b in self.found[before[1] + 1:k]} - {"Header", "Footer"} if before else set()
+            if ("Text" in between and before[0] < int(number[1])) or (between and before[0] + 1 == int(number[1])):
+                block.type = self.found[before[1]].type = "Section Header"
+
+    def _is_bookmarked(self, page: PageText, text: str) -> bool:
+        """Whether one of the PDF's bookmarks leads to this text on this page. Either can be without its number."""
+        return self._name(text) in {self._name(title) for title in page.bookmarks} - {""}
+
+    @staticmethod
+    def _name(title: str) -> str:
+        return re.sub(r"^(?:\d+ )+", "", " ".join(re.findall(r"\w+", title.lower())))
 
     def _spacing(self, lines: list[Line]) -> float:
         """How far apart, in line heights, two lines of one paragraph can be here: a double-spaced text's lines stand
@@ -168,7 +202,7 @@ class Blocks:
         before, size = paragraph[-1], line.main.size
         if line.bullet or self._is_cells(line) or self._is_cells(before):
             return False
-        if self.headings.is_heading(line) != self.headings.is_heading(paragraph[0]):
+        if self.headings.is_heading(line) != self.headings.is_heading(paragraph[0]) and not self._wraps(before, line):
             return False
         left, top, right, _ = line.box
         previous_left, _, previous_right, bottom = before.box
@@ -185,11 +219,22 @@ class Blocks:
                 return False
         return True
 
+    def _wraps(self, before: Line, line: Line) -> bool:
+        """Whether the line goes on with a full one in the same type: its first word had no room there."""
+        if (before.main.bold, before.main.italic) != (line.main.bold, line.main.italic):
+            return False
+        left, _, right, _ = line.box
+        word = (len(line.text.split()[0]) + 1) / len(line.text) * (right - left)
+        return before.box[2] + word > self._right
+
     def _add_paragraph(self, page: PageText, text: Text, lines: list[Line]) -> None:
         content = self.joined([line.text for line in lines])
         bullet = lines[0].bullet
-        if self.headings.is_heading(lines[0]):
-            self._ranked.append((self._add(page, text, "Section Header", content, lines), lines[0]))
+        if content.strip():
+            self._paragraphs.append((len(self.found), lines))
+        heading = self.headings.is_heading(lines[0]) and not self.headings.is_paragraph(lines[0], content)
+        if heading or self._is_bookmarked(page, content):
+            self._add(page, text, "Section Header", content, lines)
         elif bullet:
             # A bullet is only a mark (Markdown writes its own); a number or letter is what the text is cited by.
             self._add(page, text, "List Item", content if bullet[-1] in ")." else content[len(bullet):].strip(), lines)
