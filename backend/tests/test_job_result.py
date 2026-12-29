@@ -133,7 +133,7 @@ def test_the_job_is_there_from_the_start_and_its_content_once_parsed(client, org
     queued = client.get(url, headers=auth(key)).json()
     assert queued["markdown"] is None and queued["items"] is None
     job = queued["job"]
-    assert (job["id"], job["status"], job["name"], job["mode"]) == (job_id, "queued", "report.pdf", "fast")
+    assert (job["id"], job["status"], job["name"], job["mode"]) == (job_id, "queued", "report.pdf", "standard")
     assert job["project_id"] == client.get("/v1/me", headers=auth(key)).json()["org_id"]
     assert job["error_message"] is None and job["created_at"] == job["updated_at"]
     assert job["user_metadata"] == {"case": "A-17", "nested": {"priority": 2}}

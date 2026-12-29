@@ -87,7 +87,7 @@ def test_a_notebook_is_created_read_listed_and_renamed(client, orgs):
     body = made.json()
     assert body["name"] == "Reports" and body["config_version"] == 1
     assert body["config"] == {
-        "parsing": {"mode": "fast"},
+        "parsing": {"mode": "standard"},
         "enhance": {"summarize_figures": True, "correct": []},
         "retrieval": {"chunking": {"mode": "variable", "size": 1000}, "table_summaries": False},
     }
@@ -138,7 +138,7 @@ def test_a_notebook_name_is_one_to_200_characters(client, orgs, name):
 
 @pytest.mark.parametrize("config", [
     {"parsing": {"mode": "bogus"}}, {"retrieval": {"chunking": {"size": 10}}}, {"enhance": {"correct": ["x"]}},
-    {"other": {}}, [], "fast",
+    {"other": {}}, [], "standard",
 ])
 def test_an_invalid_config_is_a_400(client, orgs, config):
     key, _ = orgs
@@ -175,9 +175,9 @@ def test_a_file_gets_the_notebooks_config_and_never_expires(client, orgs, sessio
     doc = session.get(Document, file["document_id"])
     assert (doc.notebook_id, doc.notebook_path, doc.notebook_config_version) == (notebook_id, "reports/2024/annual.pdf", 1)
     assert doc.retrieval == {"enabled": True, "chunking": {"mode": "variable", "size": 500}, "table_summaries": True, "file_context": True}
-    assert doc.enhance["summarize_figures"] is False and doc.parsing == {"mode": "fast"}
+    assert doc.enhance["summarize_figures"] is False and doc.parsing == {"mode": "standard"}
     assert (doc.retention_hours, doc.expires_at) == (None, None)
-    assert file["file"]["mode"] == "fast" and file["file"]["type"] == "application/pdf"
+    assert file["file"]["mode"] == "standard" and file["file"]["type"] == "application/pdf"
 
 
 def test_the_same_bytes_at_a_path_make_nothing_new(client, orgs, session):
@@ -244,7 +244,7 @@ def test_files_are_listed_in_path_order_with_file_info(client, orgs):
     assert [f["path"] for f in files] == ["a/one.pdf", "b/two.pdf"]
     first = files[0]
     assert first["filename"] == "digital.pdf" and first["title"] == "digital"  # until the index job writes one
-    assert first["file"]["pages"] and first["file"]["uploaded_at"] and first["file"]["mode"] == "fast"
+    assert first["file"]["pages"] and first["file"]["uploaded_at"] and first["file"]["mode"] == "standard"
 
 
 # --- tags ---------------------------------------------------------------------------------------------------
@@ -560,7 +560,7 @@ def test_a_notebook_files_settings_cannot_be_changed_by_a_reparse_or_a_batch(cli
     doc_id = file["document_id"]
     session.execute(update(Job).where(Job.document_id == doc_id).values(status="succeeded"))
     session.commit()
-    for body in ({"retrieval": {"enabled": False}}, {"enhance": {}}, {"parsing": {"mode": "fast"}}):
+    for body in ({"retrieval": {"enabled": False}}, {"enhance": {}}, {"parsing": {"mode": "standard"}}):
         r = client.post(f"/v1/documents/{doc_id}/parse", headers=auth(key), json=body)
         assert (r.status_code, r.json()["error"]["code"]) == (409, "notebook_file")
     batch = client.post("/v1/processes", headers=auth(key), json={"kind": "parse", "document_ids": [doc_id]})

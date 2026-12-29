@@ -4,35 +4,35 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { AlignedRows, isAligned } from "@/components/AlignedRows";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
 import { BatchExtractionResult } from "@/components/BatchExtractionResult";
 import { ParseSettings } from "@/components/ConfigPanel";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { DocumentActions } from "@/components/DocumentActions";
+import { DocumentPages } from "@/components/DocumentPages";
 import { ExtractPanel } from "@/components/ExtractPanel";
 import type { EvidenceBox } from "@/components/ExtractResults";
 import { FEATURES } from "@/components/features";
 import { Formula, formulaLatex, MathText } from "@/components/Formula";
 import { JobJson } from "@/components/JobJson";
+import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { type Box, PageView, sourceLabel } from "@/components/PageView";
+import { MODE_LABELS } from "@/components/ParseModeField";
 import { type RunTab, RunTabs } from "@/components/RunTabs";
 import { SearchPanel } from "@/components/SearchPanel";
-import { SplitPane, type SplitPaneHandle } from "@/components/SplitPane";
+import { SplitPane } from "@/components/SplitPane";
 import { SplitRun } from "@/components/SplitRun";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TableGrid } from "@/components/TableGrid";
-import { ApiError, api, etaLabel, getJobResult, isActive, jobProgress, startParse } from "@/lib/api";
+import { ApiError, api, etaLabel, getJobResult, isActive, jobProgress, parseWithMode, startParse } from "@/lib/api";
 import { badgeStyle } from "@/lib/blockStyles";
 import { pageRanges } from "@/lib/passes";
 import { saveFile } from "@/lib/saveFile";
 import type { Block, BlockType, Cite, DocumentInfo, ParseResponse, SearchHit } from "@/lib/types";
-import { restoreAll } from "@/lib/scrollAnchor";
 import { useCanDelete } from "@/lib/useCanDelete";
 import { useCanSplit } from "@/lib/useCanSplit";
 import { useModelServer } from "@/lib/useModelServer";
-
-// Explicit zoom levels, percent of actual size; "fit" fits pages to the source pane's width.
-const ZOOMS = [50, 75, 100, 125, 150, 200];
 
 /** The views of a parse result. */
 type Tab = "blocks" | "markdown" | "json";
@@ -55,18 +55,18 @@ const USER_SCROLL = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 /**
  * Scrolls `el` to the middle of its scroller (its nearest [data-scroll-anchor] ancestor), or its top to the top if
- * it is taller than the view. Off-screen block cards are laid out at an estimated height until drawn, so a long
+ * it is taller than the view or `toTop`. Off-screen block cards are laid out at an estimated height until drawn, so a long
  * smooth scroll, whose end is fixed when it starts, stops short or overshoots as the cards it passes get their real
  * height. A target more than a view away is jumped to instead, and kept in place while the cards around it are
  * drawn over the next frames. Returns a cleanup.
  */
-function scrollToBlock(el: Element): (() => void) | undefined {
+function scrollToBlock(el: Element, toTop = false): (() => void) | undefined {
   const scroller = el.closest<HTMLElement>("[data-scroll-anchor]");
   if (!scroller) return;
   const offset = () => {
     const r = el.getBoundingClientRect();
     const s = scroller.getBoundingClientRect();
-    return r.height > s.height ? r.top - s.top : r.top + r.height / 2 - (s.top + s.height / 2);
+    return toTop || r.height > s.height ? r.top - s.top : r.top + r.height / 2 - (s.top + s.height / 2);
   };
   const distance = offset();
   if (Math.abs(distance) < scroller.clientHeight) {
@@ -138,8 +138,6 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const router = useRouter();
   const canDelete = useCanDelete();
   const canSplit = useCanSplit();
-  const [zoom, setZoom] = useState<number | null>(null); // null: fit to width
-  const split = useRef<SplitPaneHandle>(null);
 
   const [version, setVersion] = useState(0); // bump to refetch
   const pinnedParseId = pinned?.parseResultId;
@@ -185,8 +183,9 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const status = pinnedParseId ? parse?.status : doc?.job?.status;
   const current = !pinnedParseId || (process && !!parse && parse.job_id === doc?.job?.id);
   const server = useModelServer(current && !!doc?.retrieval.enabled);
+  const scan = doc?.job?.error?.code === "no_text"; // fast mode cannot read it, however often it tries
   const start = () =>
-    startParse(id)
+    (scan ? parseWithMode(id, "standard") : startParse(id))
       .then(() => setVersion((v) => v + 1))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => {
@@ -263,12 +262,12 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const hoveredPage = hoveredId ? pageOf.get(hoveredId) : undefined;
 
   // A click on one side brings the block into view on the other, once React has drawn the selection: the selected
-  // card shows its full text, and the Blocks tab may only just have opened.
+  // card shows its full text, and the Blocks tab may only just have opened. The Markdown tab has the same ids.
   const [scrollTarget, setScrollTarget] = useState<{ id: string; side: "page" | "list" } | null>(null);
   const select = useCallback((blockId: string, from: "page" | "list") => {
     setSelectedId(blockId);
     setPane("results");
-    setTab("blocks");
+    setTab((open) => (open === "json" ? "blocks" : open));
     setScrollTarget({ id: blockId, side: from === "page" ? "list" : "page" });
   }, []);
   useLayoutEffect(() => {
@@ -284,10 +283,13 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
     const el = document.getElementById(`page-${page}`);
     if (el) scrollToBlock(el);
   }, []);
-
-
-  // A zoom change resizes every page: stay on the same place in the document.
-  useLayoutEffect(() => restoreAll(), [zoom]);
+  /** A page was chosen in the page list or the toolbar: the results go to its first block. */
+  const showResultsOf = useCallback((page: number) => {
+    for (const b of blocks) {
+      const el = b.bbox.page === page && document.getElementById(`card-${b.id}`);
+      if (el) return void scrollToBlock(el, true);
+    }
+  }, [blocks]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -381,13 +383,13 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
             </p>
           </div>
           <button type="button" onClick={start} className="shrink-0 rounded-xl border border-red-400/40 bg-well/50 px-3 py-1.5 font-medium hover:bg-red-400/25">
-            Retry
+            {scan ? "Parse in Standard mode" : "Retry"}
           </button>
         </div>
       )}
     </>
   );
-  const mode = parse ? (parse.processing?.mode ?? "fast") : doc.parsing.mode;
+  const mode = parse ? (parse.processing?.mode ?? "standard") : doc.parsing.mode;
   const latest = !pinnedParseId || parse?.job_id === doc.job?.id; // the parse that the document's settings are of
   const result = parse && (
     <>
@@ -457,9 +459,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
       </>
     )}
     {tab === "markdown" && (
-      <pre data-scroll-anchor className="relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed wrap-anywhere">
-        {markdown}
-      </pre>
+      <MarkdownPreview key={parse.parse_result_id} blocks={blocks} selectedId={selectedId} hoveredId={hoveredId} onHover={setHoveredId} onSelect={selectFromList} />
     )}
     {tab === "json" && <JobJson jobId={parse.job_id} parseResultId={parse.parse_result_id} />}
     </>
@@ -473,7 +473,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
         <h1 className="font-semibold">{doc.filename}</h1>
         {!plain && <StatusBadge status={status ?? "uploaded"} />}
         {parse && !plain && (
-          <span className="text-xs text-ink-muted">{mode === "vision" ? "Vision" : "Fast"} parse</span>
+          <span className="text-xs text-ink-muted">{MODE_LABELS[mode]} parse</span>
         )}
         {stats && !plain && (
           <span className="text-xs text-ink-muted">
@@ -501,7 +501,6 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
 
       {(parse || process || plain) && (
         <SplitPane
-          ref={split}
           source={
             !parse ? (
               <div className="grid min-h-0 flex-1 place-items-center bg-well p-6 text-center text-sm text-ink-muted">
@@ -511,50 +510,27 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
                 </div>
               </div>
             ) : (
-            <>
-              <div className="flex shrink-0 items-center gap-3 border-b border-edge px-3 py-1.5 text-xs text-ink-muted">
-                <label className="flex items-center gap-1.5">
-                  Zoom
-                  <select
-                    value={zoom ?? "fit"}
-                    onChange={(e) => setZoom(e.target.value === "fit" ? null : Number(e.target.value))}
-                    className="rounded-lg px-1.5 py-0.5 text-xs field"
-                  >
-                    <option value="fit">Fit width</option>
-                    {ZOOMS.map((z) => (
-                      <option key={z} value={z}>
-                        {z}%
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => split.current?.reset()}
-                  className="ml-auto rounded-lg px-2 py-0.5 text-ink-muted btn"
-                >
-                  Reset panes
-                </button>
-              </div>
-              <div data-scroll-anchor className="relative [overflow-anchor:none] min-h-0 flex-1 overflow-auto bg-well px-6 pt-6">
-                {parse.pages.map((p, i, all) => (
-                  <PageView
-                    key={p.page}
-                    resultId={imageResultId ?? parse.parse_result_id}
-                    page={p}
-                    source={sourceLabel(p, all[i - 1], all[i + 1])}
-                    blocks={visibleByPage.get(p.page) ?? NO_BLOCKS}
-                    zoom={zoom}
-                    selectedId={selectedPage === p.page ? selectedId : null}
-                    hoveredId={hoveredPage === p.page ? hoveredId : null}
-                    highlights={highlightsByPage.get(p.page) ?? NO_BOXES}
-                    onHover={setHoveredId}
-                    onSelect={selectFromPage}
-                    details={!plain}
-                  />
-                ))}
-              </div>
-            </>
+            <DocumentPages
+              resultId={imageResultId ?? parse.parse_result_id}
+              pages={parse.pages}
+              onOpen={showResultsOf}
+              onDownload={plain ? undefined : () => void download(parse)}
+            >
+              {(p, i) => (
+                <PageView
+                  resultId={imageResultId ?? parse.parse_result_id}
+                  page={p}
+                  source={sourceLabel(p, parse.pages[i - 1], parse.pages[i + 1])}
+                  blocks={visibleByPage.get(p.page) ?? NO_BLOCKS}
+                  selectedId={selectedPage === p.page ? selectedId : null}
+                  hoveredId={hoveredPage === p.page ? hoveredId : null}
+                  highlights={highlightsByPage.get(p.page) ?? NO_BOXES}
+                  onHover={setHoveredId}
+                  onSelect={selectFromPage}
+                  details={!plain}
+                />
+              )}
+            </DocumentPages>
             )
           }
           output={
@@ -610,7 +586,7 @@ function ParseStatus({ doc, onStart }: { doc: DocumentInfo; onStart: () => void 
             failed ? "border border-red-400/40 bg-well/50 hover:bg-red-400/25" : "btn"
           }`}
         >
-          {failed ? "Retry" : "Start"}
+          {doc.job?.error?.code === "no_text" ? "Parse in Standard mode" : failed ? "Retry" : "Start"}
         </button>
       </div>
     );
@@ -703,6 +679,8 @@ const BlockCard = memo(function BlockCard({
         <TableGrid cells={block.cells} />
       ) : latex ? (
         <Formula latex={latex} />
+      ) : isAligned(block.content) ? (
+        <AlignedRows text={block.content} cut={!selected} />
       ) : (
         <p
           className={`leading-snug ${heading ? "text-ink" : furniture ? "text-ink-muted" : "text-ink"} ${selected ? "" : "line-clamp-4"}`}
@@ -730,12 +708,14 @@ const PASS_NAMES: Record<ParseResponse["errors"][number]["stage"], string> = {
 };
 
 function PartialNotice({ parse }: { parse: ParseResponse }) {
-  const unfinished = parse.pages.filter((p) => p.error).map((p) => p.page);
+  const failed = parse.pages.filter((p) => p.error);
+  const unfinished = failed.map((p) => p.page);
   return (
     <div className="mx-6 mt-4 max-h-1/3 shrink-0 overflow-y-auto rounded-xl border border-warn/30 bg-warn/15 px-4 py-3 text-sm text-warn">
       <p className="font-medium">
-        {unfinished.length} of {parse.pages.length} pages did not finish: {pageRanges(unfinished)}. Content from the
-        other pages is shown.
+        {unfinished.length} of {parse.pages.length} pages{" "}
+        {failed.every((p) => p.error?.code === "no_text") ? "have no text to read" : "did not finish"}: {pageRanges(unfinished)}.
+        Content from the other pages is shown.
       </p>
       {parse.errors.map((e, i) => (
         <p key={i} className="mt-1">

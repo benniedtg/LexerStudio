@@ -700,7 +700,7 @@ def test_a_patch_keeps_the_sections_it_leaves_out_and_ignores_the_order_of_corre
     same = _patch(client, key, notebook_id, config={"enhance": {"correct": ["text", "table", "text"]}})
     assert (same.status_code, same.json()["config_version"], _jobs(session)) == (200, 1, jobs)
     assert same.json()["config"]["retrieval"]["chunking"]["size"] == 500
-    changed = _patch(client, key, notebook_id, config={"parsing": {"mode": "fast"}, "retrieval": {"chunking": {"size": 600}}})
+    changed = _patch(client, key, notebook_id, config={"parsing": {"mode": "standard"}, "retrieval": {"chunking": {"size": 600}}})
     assert changed.json()["config"]["enhance"]["correct"] == ["table", "text"] and changed.json()["config_version"] == 2
 
 

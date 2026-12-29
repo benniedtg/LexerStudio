@@ -152,8 +152,8 @@ succeeded` shows `GPU (NVIDIA A10)`, `CPU (<why>)` or `copied from <result>` (an
 
 ### Vision parsing (M4)
 
-A document is parsed `fast` (the default: the parse service above) or `vision` (its `parsing` setting, chosen in
-Studio or on the API). Vision runs in this host's worker, which sends each page to the document VLM's own GPU app on
+A document is parsed `standard` (the default: the parse service above), `fast` (rules on this host's CPU, no model or
+GPU, `docs/fast-mode.md`) or `vision` (its `parsing` setting, chosen in Studio or on the API). Vision runs in this host's worker, which sends each page to the document VLM's own GPU app on
 Modal (OvisOCR3, `backend/lexer_studio/gpu/vlmparse_app.py`); a page the model can't read falls back to the parser on this
 host's CPU. Vision never goes to the parse service, so a vision page bills only the VLM's GPU.
 
@@ -173,7 +173,7 @@ but page images then leave the region. In `.env`:
 
 Without `LEXER_STUDIO_VLM_PARSER_URL`, a vision request is refused (`422 vision_unavailable`). Queuing a vision job wakes
 the app (a cold start took about 4.5 minutes); the worker waits for it up to `LEXER_STUDIO_VLM_PARSER_WAIT_S` (900 s), then
-parses the remaining pages fast. The vision parse version is
+parses the remaining pages in standard mode. The vision parse version is
 `docker compose exec worker python -c "from lexer_studio.parse import version; print(version.parse_version('vision'))"`;
 it changes with `lexer_studio/vlmparse`, the app file or the model's revision, so deploy the VLM app from the same commit.
 

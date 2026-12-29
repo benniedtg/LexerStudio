@@ -21,7 +21,7 @@ export function SplitForm() {
   const [upload, setUpload] = useState<Upload | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [mode, setMode] = useState<ParseMode>("fast");
+  const [mode, setMode] = useState<ParseMode>("standard");
   const [settings, setSettings] = useState<SplitSettings>(NEW_SPLIT);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<SplitProblem | null>(null);

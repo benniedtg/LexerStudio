@@ -10,6 +10,7 @@ import { NotebookChat, type OpenedCitation } from "@/components/NotebookChat";
 import { NotebookFilterBar } from "@/components/NotebookFilterBar";
 import { NotebookSettings } from "@/components/NotebookSettings";
 import { NotebookSources } from "@/components/NotebookSources";
+import { MODE_LABELS } from "@/components/ParseModeField";
 import { Viewer } from "@/components/Viewer";
 import { ApiError, getNotebook, getNotebookTags, listNotebookFiles } from "@/lib/api";
 import {
@@ -134,7 +135,7 @@ export function NotebookView({ id }: { id: string }) {
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge px-4 py-2.5">
         <Link href="/notebooks" className="text-sm text-ink-muted hover:text-ink">← Notebooks</Link>
         <h1 className="min-w-0 break-words font-semibold">{notebook.name}</h1>
-        <span className="text-xs text-ink-muted">{notebook.config.parsing.mode === "vision" ? "Vision" : "Fast"} parsing</span>
+        <span className="text-xs text-ink-muted">{MODE_LABELS[notebook.config.parsing.mode]} parsing</span>
         <span className="flex flex-wrap gap-1">
           {(Object.keys(STATUS_LABEL) as FileStatus[]).filter((s) => notebook.file_counts[s] > 0).map((s) => (
             <span key={s} className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[s]}`}>{notebook.file_counts[s]} {STATUS_LABEL[s].toLowerCase()}</span>

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from lexer_studio.db import Document, Job
 from lexer_studio.markdown import block_markdown, markdown
-from lexer_studio.schema import Block, ChartData, PageInfo, ParseResponse
+from lexer_studio.schema import Block, ChartData, PageInfo, ParseMode, ParseResponse
 
 ItemType = Literal["heading", "text", "list", "table", "image", "header", "footer"]
 _TYPES: dict[str, ItemType] = {
@@ -25,7 +25,7 @@ class ResultJob(BaseModel):
     status: str  # queued | running | succeeded | partial | failed | canceled
     project_id: str  # the organization: there are no projects within one yet
     name: str  # the file's name
-    mode: Literal["fast", "vision"] | None
+    mode: ParseMode | None
     created_at: datetime
     updated_at: datetime  # when it last changed: finished, else started, else created
     error_message: str | None
@@ -66,6 +66,7 @@ class MarkdownPage(BaseModel):
     markdown: str | None = None
     header: str | None = None
     footer: str | None = None
+    text: str | None = None  # fast mode: the whole page as fixed-width text, laid out as printed
 
 
 class ItemsPage(BaseModel):
@@ -122,6 +123,7 @@ def result_pages(response: ParseResponse) -> tuple[MarkdownPages, ItemsPages]:
             **state, markdown=markdown([b for b in blocks if b.type not in ("Header", "Footer")]),
             header=markdown([b for b in blocks if b.type == "Header"]) or None,
             footer=markdown([b for b in blocks if b.type == "Footer"]) or None,
+            **({} if page.text is None else {"text": page.text}),
         ))
         items.append(ItemsPage(
             **state, page_width=page.width, page_height=page.height, items=[_item(b, page) for b in blocks],

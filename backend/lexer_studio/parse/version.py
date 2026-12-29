@@ -2,8 +2,9 @@
 change the output. Two results with the same version, of the same file, are the same parse, so a result can be
 reused for an identical file instead of parsing it again (worker.py).
 
-In `vision` mode the document VLM's code (lexer_studio/vlmparse, its server's app) and its model's pinned revision are
-part of the version too, so a result of one engine is never reused for the other.
+In `fast` mode the rule-based reader's code (lexer_studio/fastmode) is part of the version too. In `vision` mode the
+document VLM's code (lexer_studio/vlmparse, its server's app) and its model's pinned revision are, so a result of one
+engine is never reused for the other.
 
 Any change to a file in lexer_studio/parse, to the GPU service's side of parsing (lexer_studio/gpu: the server in its
 containers, the worker's client that unpacks its archive, the names they share) or to the response schema makes a new
@@ -15,18 +16,20 @@ import hashlib
 from functools import cache
 from importlib import metadata
 from pathlib import Path
+from typing import get_args
 
 from lexer_studio.config import settings
+from lexer_studio.schema import ParseMode
 
 GPU_FILES = ("parse_service.py", "remote.py", "contract.py")
 LIBRARIES = ("docling", "docling-core", "docling-ibm-models", "docling-parse", "rapidocr", "pypdfium2")
 
 
 @cache
-def parse_version(mode: str = "fast") -> str:
-    """The version of a parse in `mode` ("fast" or "vision"): the two never share one, so a result of one mode is
-    never reused for the other. "fast" is the value from before parse modes existed."""
-    if mode not in ("fast", "vision"):
+def parse_version(mode: str = "standard") -> str:
+    """The version of a parse in `mode` (schema.ParseMode): no two share one, so a result of one mode is never reused
+    for another."""
+    if mode not in get_args(ParseMode):
         raise ValueError(f"unknown parse mode {mode!r}")
     here = Path(__file__).parent
     digest = hashlib.sha256()
@@ -37,6 +40,9 @@ def parse_version(mode: str = "fast") -> str:
     for name in LIBRARIES:
         digest.update(f"{name}={_installed(name)}\0".encode())
     digest.update(f"render_scale={settings.render_scale}\0".encode())  # page images
+    if mode == "fast":
+        for path in sorted((here.parent / "fastmode").glob("*.py")):
+            digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
     if mode == "vision":  # a document VLM reads the pages: its code, server and pinned weights make the result
         from lexer_studio.vlmparse.client import LAYOUT_MODEL, REVISIONS
         from lexer_studio.vlmparse.page import PADDLE

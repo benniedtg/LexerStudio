@@ -36,7 +36,7 @@ def _finish(session, job: Job, status: str = "succeeded", hours_ago: float = 0.0
 
 
 def _parsed(session, doc: Document, status: str = "succeeded", hours_ago: float = 0.0) -> Job:
-    return _finish(session, jobs.enqueue(session, doc.org_id, doc.id, mode="fast"), status, hours_ago)
+    return _finish(session, jobs.enqueue(session, doc.org_id, doc.id, mode="standard"), status, hours_ago)
 
 
 def _sweep(session) -> int:
@@ -56,7 +56,7 @@ def test_an_upload_keeps_the_retention_set_when_it_was_uploaded(client, orgs, se
 
 def test_the_clock_starts_when_the_first_parse_finishes_and_never_moves(session, orgs):
     doc = _doc(session)
-    queued = jobs.enqueue(session, doc.org_id, doc.id, mode="fast")
+    queued = jobs.enqueue(session, doc.org_id, doc.id, mode="standard")
     session.commit()
     assert _sweep(session) == 0
     assert session.get(Document, doc.id).expires_at is None  # nothing has finished

@@ -4,10 +4,8 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
-  forwardRef,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -47,10 +45,6 @@ function bounds(width: number): { min: number; max: number } | null {
   return { min, max: 100 - min };
 }
 
-export interface SplitPaneHandle {
-  reset: () => void;
-}
-
 /**
  * Source and parsed output side by side, split by a draggable divider (source on the left). Too narrow for
  * both at their minimum width, it shows one at a time with tabs instead.
@@ -59,10 +53,7 @@ export interface SplitPaneHandle {
  * a drag ends or a key is pressed, and `source` and `output` are passed through unchanged. Scrollers marked
  * data-scroll-anchor keep their place as their width changes.
  */
-export const SplitPane = forwardRef<SplitPaneHandle, { source: ReactNode; output: ReactNode }>(function SplitPane(
-  { source, output },
-  ref,
-) {
+export function SplitPane({ source, output }: { source: ReactNode; output: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const separator = useRef<HTMLDivElement>(null);
   const [preferred, setPreferred] = useState(storedRatio);
@@ -86,8 +77,6 @@ export const SplitPane = forwardRef<SplitPaneHandle, { source: ReactNode; output
     setPreferred(r);
     storeRatio(r);
   }, []);
-
-  useImperativeHandle(ref, () => ({ reset: () => commit(DEFAULT_RATIO) }), [commit]);
 
   useLayoutEffect(() => {
     const el = container.current!;
@@ -244,4 +233,4 @@ export const SplitPane = forwardRef<SplitPaneHandle, { source: ReactNode; output
       </div>
     </div>
   );
-});
+}

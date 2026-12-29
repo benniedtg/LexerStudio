@@ -69,7 +69,7 @@ def test_questions_that_look_the_same_in_the_golden_files_agree_with_them(golden
 def _flat(f: dict) -> dict:
     """What a filter reads from a file, written out again here: a second reading of SPEC's file fields."""
     return {
-        "file.path": f["path"], "file.type": "application/pdf", "file.pages": f["pages"], "file.mode": "fast",
+        "file.path": f["path"], "file.type": "application/pdf", "file.pages": f["pages"], "file.mode": "standard",
         "file.uploaded_at": datetime.fromisoformat(f["uploaded_at"]).astimezone(UTC),
         **{f"tags.{k}": v for k, v in f["tags"].items()},
     }

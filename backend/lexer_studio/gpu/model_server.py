@@ -40,7 +40,7 @@ def busy(session: Session) -> bool:
     pending = Job.status.in_(("queued", "running"))
     active = Document.lifecycle == "active"
     enhancement = and_(
-        bool(settings.vlm_url), Job.kind == "parse",
+        bool(settings.vlm_url), Job.kind == "parse", Document.parsing["mode"].astext != "fast",
         or_(Document.enhance["summarize_figures"].as_boolean().is_(True),
             func.jsonb_array_length(Document.enhance["correct"]) > 0),
     )

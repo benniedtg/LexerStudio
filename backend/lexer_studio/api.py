@@ -177,7 +177,7 @@ def _get_doc(session: Session, org_id: str, doc_id: str, *, lock: bool = False) 
 
 
 def _require_vision_available(parsing: ParseConfig | None) -> None:
-    """Vision needs the document VLM's server: refused here, not parsed fast without a word."""
+    """Vision needs the document VLM's server: refused here, not parsed by Docling without a word."""
     if parsing is not None and parsing.mode == "vision" and not settings.vlm_parser_url:
         raise ApiError(
             422, "vision_unavailable", "Vision parsing is not available on this server (no document VLM is configured)."
@@ -190,7 +190,7 @@ async def upload_document(
     parse: bool = Query(True, description="Start parsing right away. False: upload only; start with POST .../parse."),
     retrieval: str | None = Form(None, description="JSON RetrievalConfig: chunking settings for indexing and search."),
     enhance: str | None = Form(None, description="JSON EnhanceConfig: figure summaries and low-confidence re-reads."),
-    parsing: str | None = Form(None, description='JSON ParseConfig: {"mode": "fast" | "vision"}.'),
+    parsing: str | None = Form(None, description='JSON ParseConfig: {"mode": "fast" | "standard" | "vision"}.'),
     user_metadata: str | None = Form(None, description="A JSON object of your own, returned with the job's result."),
     idempotency_key: str | None = Header(None, min_length=1, max_length=200),
     org_id: str = Depends(require_org),
@@ -266,7 +266,7 @@ def _store_document(
         processes.lock_submission(session, "upload", org_id, upload_key)
         upload_fingerprint = processes.fingerprint([
             sha256, filename, config.model_dump(), enhancement.model_dump(),
-            *([parse_config.model_dump()] if parse_config.mode != "fast" else []),  # a fast key stays what it was
+            *([parse_config.model_dump()] if parse_config.mode != "standard" else []),  # a key without a mode is what it was
             *([{"user_metadata": user_metadata}] if user_metadata is not None else []),
         ])
         existing = session.scalar(select(Document).where(Document.org_id == org_id, Document.upload_key == upload_key))

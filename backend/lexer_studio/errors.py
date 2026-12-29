@@ -11,6 +11,7 @@ class ErrorCode(StrEnum):
     CORRUPT = "corrupt"
     TIMEOUT = "timeout"
     PAGE_FAILED = "page_failed"
+    NO_TEXT = "no_text"  # rule-based reader: a scan, a picture or unreadable fonts, so there are no characters to use
     INCOMPLETE = "incomplete"  # a page did not finish and the engine gave no page-specific cause
     WORKER_LOST = "worker_lost"
     MODEL_SERVER_UNAVAILABLE = "model_server_unavailable"

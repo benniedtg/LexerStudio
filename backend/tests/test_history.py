@@ -53,7 +53,7 @@ def test_a_parse_is_in_parse_history_with_its_expiry_and_result(client, session,
     row, = runs(client, key, "parse")
     finished = session.get(Job, job.id).finished_at
     assert datetime.fromisoformat(row["expires_at"]) == finished + timedelta(hours=48)  # before the janitor's sweep
-    assert (row["status"], row["result_id"], row["latest"], row["mode"]) == ("succeeded", result.id, True, "fast")
+    assert (row["status"], row["result_id"], row["latest"], row["mode"]) == ("succeeded", result.id, True, "standard")
     assert (row["document_id"], row["filename"], row["pages"]) == (doc_id, "digital.pdf", 1)
     assert runs(client, key, "extract") == runs(client, key, "split") == runs(client, other, "parse") == []
     assert history(client, key, "notebook").status_code == 422

@@ -2,13 +2,12 @@
 a change there ends the reuse of every stored parse."""
 
 from datetime import date, datetime
-from typing import Literal
 
 from pydantic import BaseModel
 
 from lexer_studio.errors import ErrorCode
 from lexer_studio.history.runs import Run
-from lexer_studio.schema import ErrorOut
+from lexer_studio.schema import ErrorOut, ParseMode
 
 
 class RunView(BaseModel):
@@ -17,7 +16,7 @@ class RunView(BaseModel):
     document_id: str
     filename: str
     pages: int | None
-    mode: Literal["fast", "vision"] | None  # a parse's
+    mode: ParseMode | None  # a parse's
     status: str  # queued | running | succeeded | partial | failed | canceled
     stage: str | None  # what a running job is doing, or a queued one waits for
     eta_s: int | None

@@ -64,11 +64,11 @@ def _deadline_for(job: jobs.ClaimedJob, claimed: float):
 
 def request(
     job: jobs.ClaimedJob, claimed: float, content_type: str, prefix: str, reuse: dict | None = None, *,
-    enhance: dict | None = None, mode: str = "fast",
+    enhance: dict | None = None, mode: str = "standard",
 ) -> dict:
     """What the converter needs for one attempt. `claimed` is time.monotonic() at the claim (the clock is
     system-wide, so it means the same in the converter process). reuse: {"id", "prefix", "version"} of a published
-    result of an identical file, to copy instead of parsing. mode: the document's parse mode (fast | vision)."""
+    result of an identical file, to copy instead of parsing. mode: the document's parse mode."""
     return {"job": asdict(job), "claimed": claimed, "content_type": content_type, "prefix": prefix, "reuse": reuse,
             "enhance": enhance, "mode": mode}
 
@@ -141,7 +141,7 @@ def convert(req: dict, notify: Callable[[dict], None] | None = None) -> dict:
     prefix = req["prefix"]
     service = None
     warm = None
-    mode = req.get("mode", "fast")
+    mode = req.get("mode", "standard")
     identity = req.get("enhance") or {}
     config = EnhanceConfig.model_validate(identity)
     enhance = bool(identity.get("model"))
@@ -161,8 +161,8 @@ def convert(req: dict, notify: Callable[[dict], None] | None = None) -> dict:
             warm = ThreadPoolExecutor(max_workers=1)
             warmed = warm.submit(vlm_pass.probe, min(5.0, settings.vlm_wait_s))
         # Vision is parsed here, never on the GPU parse service: its pages are read by the document VLM's own GPU, and
-        # the service's GPU would only wait on it (docs/m4-plan.md, B5).
-        if result is None and settings.parse_service and mode == "fast":
+        # the service's GPU would only wait on it (docs/m4-plan.md, B5). Fast needs no GPU.
+        if result is None and settings.parse_service and mode == "standard":
             result, service = _on_service(data, req["content_type"], workdir, job, deadline_for, notify,
                                           classify_figures=classifier)
         if result is None:
@@ -171,7 +171,7 @@ def convert(req: dict, notify: Callable[[dict], None] | None = None) -> dict:
                 deadline_for=deadline_for,
                 on_progress=progress,
                 **({"classify_figures": True} if classifier else {}),
-                **({"mode": mode} if mode != "fast" else {}),
+                **({"mode": mode} if mode != "standard" else {}),
             )
         on_service = service is not None and service["path"] == "service"
         made_by = (

@@ -40,8 +40,9 @@ Get structured page content for search, analysis, or review.
   Read display equations as LaTeX and optionally generate figure summaries.
 - **PDFs and scanned images.** Apply OCR, straighten rotated pages, and split two-page spreads. Accepts PDF, PNG,
   JPEG, and TIFF, up to 50 MB and 500 pages per file by default.
-- **Fast and Vision modes.** Fast is the default. Vision reads each page with a vision model, with the standard
-  parser as a per-page fallback. Identical uploads in the same organization reuse a compatible parse.
+- **Three parse modes.** Standard is the default. Fast reads text-only PDFs by rules, with no AI model
+  ([`docs/fast-mode.md`](docs/fast-mode.md)); it cannot read scans. Vision reads each page with a vision model, with
+  Standard as a per-page fallback. Identical uploads in the same organization reuse a compatible parse.
 
 ### Extract
 
@@ -116,10 +117,11 @@ you rely on them: see the last point.
 
 1. **Upload.** Studio proxies the request to FastAPI. The API saves the original to the shared file volume before
    committing the document and any parse job to Postgres.
-2. **Parse.** The main worker claims the job with `FOR UPDATE SKIP LOCKED`. Fast mode can use the GPU parse service
-   or run Docling locally. Vision mode sends page images to a separate model endpoint and uses local Docling for
-   pages it cannot read. The worker saves immutable parse artifacts. A second worker takes only index, extraction and
-   split jobs, so they keep moving during a long parse.
+2. **Parse.** The main worker claims the job with `FOR UPDATE SKIP LOCKED`. Standard mode can use the GPU parse
+   service or run Docling locally. Fast mode runs in the worker, on the CPU. Vision mode sends page images to a
+   separate model endpoint and uses local Docling for pages it cannot read. The worker saves immutable parse
+   artifacts. A second worker takes only index, extraction and split jobs, so they keep moving during a long
+   parse.
 3. **Index.** With retrieval enabled, the worker chunks the final result, embeds the entries on the model server,
    and writes them to Postgres. Notebook files enable retrieval automatically.
 4. **Search, ask, extract, or split.** The API combines vector and keyword matches in Postgres and calls the model server
@@ -270,7 +272,7 @@ erDiagram
         string sha256 "identical files reuse a result"
         int page_count
         jsonb retrieval "chunking settings"
-        jsonb parsing "fast or vision"
+        jsonb parsing "fast, standard or vision"
         timestamptz expires_at "48 h after first parse"
     }
     jobs {
@@ -426,10 +428,10 @@ documents, tuned on a dev half, the holdout half run once). Details: [`docs/m3-e
 | Lists, Tier A (55 lists, 737 items, 2,904 cells) | item recall / precision / cells right | 0.999 / 1.000 / 0.999 |
 | Time per document | 1 page / 11–50 pages / 51–150 pages, p50 | 12.1 s / 34.2 s / 53.7 s |
 
-Parsing is measured with `tools/table_bench.py` and `tools/label_bench.py`. `vision` mode (OvisOCR3) against `fast`
+Parsing is measured with `tools/table_bench.py` and `tools/label_bench.py`. `vision` mode (OvisOCR3) against `standard`
 (Docling), on the same documents ([`docs/m4-eval.md`](docs/m4-eval.md), [`docs/table-benchmark.md`](docs/table-benchmark.md)):
 
-| Set | Measure | `fast` | `vision` |
+| Set | Measure | `standard` | `vision` |
 |---|---|---:|---:|
 | 90 generated tables | TEDS | 0.995 | 0.985 |
 | Bookmarked headings, 7 documents | found as headings | 0.928 | 0.920 |
@@ -524,8 +526,8 @@ own server (`web/app/api/[...path]/route.ts`), so the key never reaches the brow
 
 ### 5. Search and answers
 
-Fast parsing can run locally. Indexing needs an embedding endpoint, search also needs a reranker, and answers
-need a vision-language model. The documented deployment runs all three on a GPU model server on Modal.
+Standard and Fast parsing can run locally. Indexing needs an embedding endpoint, search also needs a reranker, and
+answers need a vision-language model. The documented deployment runs all three on a GPU model server on Modal.
 Configure the endpoints and a proxy token, then load the model settings before starting the API and worker.
 [Model server setup](docs/model-server.md)
 

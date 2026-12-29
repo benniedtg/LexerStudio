@@ -497,6 +497,7 @@ carries `{code, message}`, shown as-is in Studio and the API.
 | `timeout` | a page did not finish within its chunk's guard on its own (a chunk past its guard is converted again in halves, down to single pages; guards: 30 s per page, at least 180 s), or the job's cap (`max_timeout_s`, 4 h, all attempts included) ran out. Per page inside a `partial` result when the engine names the page; pages that finished are kept |
 | `incomplete` | per page, inside a `partial` result: the page did not finish and the engine gave no page-specific cause; the run-level error is in the response's `errors` |
 | `page_failed` | per page, inside a `partial` result |
+| `no_text` | fast mode only (`docs/fast-mode.md`): a page with no characters it can read, such as a scan. Per page inside a `partial` result; the job's error when no page can be read |
 | `model_server_unavailable` | rev 3.9 enhancement job could not reach a ready model server within `vlm_wait_s`; the job retries and eventually fails if the outage persists (§5) |
 | `vlm_incomplete` | reserved for M2b handwriting: per page inside a `partial` result when its handwriting pass did not finish that page |
 | `worker_lost` | lease expired on every attempt (worker crashed repeatedly) |

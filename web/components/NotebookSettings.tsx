@@ -69,7 +69,7 @@ export function NotebookSettings({ notebook, files, canDelete, onChanged, onClos
         setConfirmError("Files are still being processed, so the configuration cannot change yet. Try again when they are all ready or failed.");
       } else if (e instanceof ApiError && e.code === "vision_unavailable") {
         setVisionUnavailable(e.message);
-        setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "fast" } }));
+        setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "standard" } }));
         setConfirm(null);
       } else setConfirmError(errorMessage(e));
     } finally {

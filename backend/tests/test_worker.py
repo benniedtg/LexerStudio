@@ -148,4 +148,4 @@ def test_the_log_says_a_vision_job_was_read_by_the_document_vlm():
     assert worker.ran_on(stats(3, [vlm(1, 1), docling(2, 2), vlm(3, 3)])) == \
            "document VLM (ovisocr3@abc, 2 of 3 pages; the rest on the CPU)"
     assert worker.ran_on(stats(1, [docling(1, 1)])) == "CPU (vision: the document VLM read no page)"
-    assert worker.ran_on(stats(1, [docling(1, 1)], mode="fast")) == "CPU (no parse service set)"  # as before
+    assert worker.ran_on(stats(1, [docling(1, 1)], mode="standard")) == "CPU (no parse service set)"  # as before

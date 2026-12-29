@@ -337,7 +337,7 @@ CASES = [
     # file.mode
     (f("file.mode", "eq", "vision"), {E}),
     (f("file.mode", "ne", "vision"), {A, B, C, D}),
-    (f("file.mode", "in", ["fast", "vision"]), {A, B, C, D, E}),
+    (f("file.mode", "in", ["standard", "vision"]), {A, B, C, D, E}),
     # file.title: a file without one (E) matches no condition
     (f("file.title", "eq", "Invoice 1"), {C}),
     (f("file.title", "ne", "Invoice 1"), {A, B, D}),

@@ -31,8 +31,8 @@ export function NewNotebook() {
       if (e instanceof ApiError && e.code === "vision_unavailable") {
         // The server cannot say this beforehand: Vision is switched off here, with its reason.
         setVisionUnavailable(e.message);
-        setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "fast" } }));
-        setError("Vision is not available, so the notebook was not made. Fast parsing is selected: create it again, or ask the operator to configure a document VLM.");
+        setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "standard" } }));
+        setError("Vision is not available, so the notebook was not made. Standard parsing is selected: create it again, or ask the operator to configure a document VLM.");
       } else {
         setError(e instanceof Error ? e.message : String(e));
       }

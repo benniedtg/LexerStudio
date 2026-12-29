@@ -69,6 +69,8 @@ export interface PageInfo {
   text_source: "native" | "ocr" | "mixed" | "none";
   error: { code: string; message: string } | null;
   scores: { native_text: number | null; layout: number | null; ocr: number | null };
+  /** Fast mode: the whole page as fixed-width text, laid out as printed. */
+  text?: string | null;
 }
 
 export interface ParseResponse {
@@ -84,7 +86,7 @@ export interface ParseResponse {
   /** "preliminary": base parse while enhancement runs, or a legacy text-first result. */
   phase: "preliminary" | "final";
   pages: PageInfo[];
-  /** Which parse mode made this result; absent on older results (fast). */
+  /** Which parse mode made this result; absent on older results (standard). */
   processing?: {
     mode?: ParseMode;
     preparation_s?: number;
@@ -146,7 +148,7 @@ export interface EnhanceConfig {
   correct: EnhanceScope[];
 }
 
-export type ParseMode = "fast" | "vision";
+export type ParseMode = "fast" | "standard" | "vision";
 export interface ParseConfig {
   mode: ParseMode;
 }

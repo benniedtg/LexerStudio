@@ -6,7 +6,7 @@ import { CHUNK_SIZE } from "@/lib/api";
 import type { NotebookConfig } from "@/lib/types";
 
 export const DEFAULT_NOTEBOOK_CONFIG: NotebookConfig = {
-  parsing: { mode: "fast" },
+  parsing: { mode: "standard" },
   enhance: { summarize_figures: true, correct: [] },
   retrieval: { chunking: { mode: "variable", size: 1000 }, table_summaries: false },
 };
