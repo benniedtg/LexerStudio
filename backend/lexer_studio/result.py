@@ -13,10 +13,10 @@ from lexer_studio.db import Document, Job
 from lexer_studio.markdown import block_markdown, markdown
 from lexer_studio.schema import Block, ChartData, PageInfo, ParseMode, ParseResponse
 
-ItemType = Literal["heading", "text", "list", "table", "image", "header", "footer"]
+ItemType = Literal["heading", "text", "list", "table", "image", "header", "footer", "signature"]
 _TYPES: dict[str, ItemType] = {
     "Title": "heading", "Section Header": "heading", "List Item": "list", "Table": "table", "Figure": "image",
-    "Header": "header", "Footer": "footer",
+    "Header": "header", "Footer": "footer", "Signature": "signature",
 }  # every other block type is text; the box's label keeps the exact one
 
 
@@ -55,6 +55,7 @@ class Item(BaseModel):
     caption: str | None = None  # images: the summary written by the VLM
     text: str | None = None  # images: the text read inside it
     chart: ChartData | None = None
+    signer: str | None = None  # signatures: whose name is printed with it, else read from the strokes
     url: str | None = None
     bbox: list[ItemBox]
 
@@ -138,7 +139,8 @@ def _item(block: Block, page: PageInfo) -> Item:
         fields["level"] = 1 if block.type == "Title" else min((block.level or 1) + 1, 6)  # as block_markdown writes it
     optional = {
         "value": block.content if block.content != md else None, "rows": _rows(block), "caption": block.description,
-        "text": block.figure_text, "chart": block.chart, "url": block.image_url,
+        "text": block.figure_text, "chart": block.chart, "signer": block.signer,
+        "url": block.image_url,
     }
     fields |= {k: v for k, v in optional.items() if v is not None}
     box = block.bbox

@@ -71,7 +71,7 @@ def test_tables_follow_the_parsers_format_rule(model, stem, number):
 
 
 def test_every_category_has_a_block_type():
-    assert set(BLOCK_TYPES) <= CATEGORIES
+    assert set(BLOCK_TYPES) - {"signature"} <= CATEGORIES  # the model has no label for one: lexer_studio/signatures
     expected = {
         "doc_title": "Title", "paragraph_title": "Section Header", "header": "Header", "header_image": "Header",
         "footer": "Footer", "footer_image": "Footer", "number": "Footer", "table": "Table", "image": "Figure",

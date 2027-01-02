@@ -7,7 +7,7 @@ extract its line items into JSON, and click a returned value to see the supporti
 ## What it does
 
 - **Parse.** Read page layouts into structured blocks with page coordinates. The parser handles scanned pages,
-  reading order, and tables with merged cells. Fast mode uses Docling. Vision mode sends page images to a
+  reading order, and tables with merged cells. Fast mode uses Docling. Agentic mode sends page images to a
   configured document model and falls back to local parsing for individual pages.
 - **Extract.** Use a JSON Schema to pull out fields, line items, or nested records. Studio shows the values beside
   the source pages, with evidence and confidence where available. Batch jobs let users track and retry files

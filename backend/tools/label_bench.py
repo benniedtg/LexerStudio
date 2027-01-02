@@ -161,8 +161,8 @@ def main() -> None:
     parser.add_argument("data", type=Path)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--json", type=Path)
-    parser.add_argument("--parse-mode", choices=("standard", "vision"), default="standard",
-                        help="fast (Docling) or vision (the document VLM; needs LEXER_STUDIO_VLM_PARSER_URL)")
+    parser.add_argument("--parse-mode", choices=("standard", "agentic"), default="standard",
+                        help="standard (Docling) or agentic (the document VLM; needs LEXER_STUDIO_VLM_PARSER_URL)")
     args = parser.parse_args()
 
     import pypdfium2 as pdfium

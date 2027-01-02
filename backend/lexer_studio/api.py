@@ -176,11 +176,11 @@ def _get_doc(session: Session, org_id: str, doc_id: str, *, lock: bool = False) 
     return doc
 
 
-def _require_vision_available(parsing: ParseConfig | None) -> None:
-    """Vision needs the document VLM's server: refused here, not parsed by Docling without a word."""
-    if parsing is not None and parsing.mode == "vision" and not settings.vlm_parser_url:
+def _require_agentic_available(parsing: ParseConfig | None) -> None:
+    """Agentic mode needs the document VLM's server: refused here, not parsed by Docling without a word."""
+    if parsing is not None and parsing.mode == "agentic" and not settings.vlm_parser_url:
         raise ApiError(
-            422, "vision_unavailable", "Vision parsing is not available on this server (no document VLM is configured)."
+            422, "agentic_unavailable", "Agentic parsing is not available on this server (no document VLM is configured)."
         )
 
 
@@ -190,7 +190,7 @@ async def upload_document(
     parse: bool = Query(True, description="Start parsing right away. False: upload only; start with POST .../parse."),
     retrieval: str | None = Form(None, description="JSON RetrievalConfig: chunking settings for indexing and search."),
     enhance: str | None = Form(None, description="JSON EnhanceConfig: figure summaries and low-confidence re-reads."),
-    parsing: str | None = Form(None, description='JSON ParseConfig: {"mode": "fast" | "standard" | "vision"}.'),
+    parsing: str | None = Form(None, description='JSON ParseConfig: {"mode": "fast" | "standard" | "agentic"}.'),
     user_metadata: str | None = Form(None, description="A JSON object of your own, returned with the job's result."),
     idempotency_key: str | None = Header(None, min_length=1, max_length=200),
     org_id: str = Depends(require_org),
@@ -210,7 +210,7 @@ async def upload_document(
         parse_config = ParseConfig.model_validate_json(parsing) if parsing is not None else ParseConfig()
     except ValidationError as e:
         raise ApiError(422, "invalid_request", f"parsing: {e.errors()[0]['msg']}") from None
-    _require_vision_available(parse_config)
+    _require_agentic_available(parse_config)
     metadata = _user_metadata(user_metadata) if user_metadata is not None else None
     data, content_type = await _read_upload(file)
 
@@ -326,7 +326,7 @@ def start_parse(
         raise ApiError(400, "invalid_request", "file_context is set by notebooks.")
     if doc.notebook_id is not None and any(v is not None for v in (body.retrieval, body.enhance, body.parsing)):
         raise ApiError(409, "notebook_file", "The settings of a notebook file follow its notebook.")
-    _require_vision_available(body.parsing)
+    _require_agentic_available(body.parsing)
     job = enqueue_parse(session, doc, retrieval=body.retrieval, enhance=body.enhance, parsing=body.parsing)
     session.commit()
     if RetrievalConfig.model_validate(doc.retrieval).enabled and model_server.managed():
@@ -1139,7 +1139,7 @@ def _create_process(session: Session, org_id: str, key: str | None, body: dict) 
             parsing = ParseConfig.model_validate(body["parsing"])
         except ValidationError as e:
             raise _bad_request(f"parsing: {e.errors()[0]['msg']}") from None
-        _require_vision_available(parsing)
+        _require_agentic_available(parsing)
     retrieval = None
     if body.get("retrieval") is not None:
         try:
@@ -1327,7 +1327,7 @@ async def create_notebook(
     name = Notebooks.valid_name(body.get("name"))
     config = NotebookConfig.read(body.get("config"))
     _require_indexing("Notebooks")
-    _require_vision_available(config.parsing)
+    _require_agentic_available(config.parsing)
     notebook = await run_in_threadpool(Notebooks(session, org_id).create, name, config)
     return await run_in_threadpool(lambda: _notebooks_out(session, org_id, [notebook])[0])
 
@@ -1374,7 +1374,7 @@ def _change_config(session: Session, org_id: str, notebook_id: str, raw, name: s
     config = stored.merged(raw)
     if config != stored:
         _require_indexing("Notebooks")
-        _require_vision_available(config.parsing)
+        _require_agentic_available(config.parsing)
     notebook, queued = notebooks.change_config(notebook_id, raw, name)
     if queued and model_server.managed():
         model_server.demand(session)  # start the model server now: it can take minutes, the parse may take less
@@ -1421,7 +1421,7 @@ def _add_notebook_file(
 ) -> tuple[bool, dict]:
     org_id = caller.org_id
     # Before the lock, which may delete a pending replacement: a refused upload deletes nothing.
-    _require_vision_available(NotebookConfig(Notebooks(session, org_id).get(notebook_id).config).parsing)
+    _require_agentic_available(NotebookConfig(Notebooks(session, org_id).get(notebook_id).config).parsing)
     session.rollback()
     notebook, existing, replace = NotebookFiles(session, org_id, notebook_id).lock_for_add(
         caller, path, hashlib.sha256(data).hexdigest()

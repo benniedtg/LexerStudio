@@ -38,10 +38,12 @@ Get structured page content for search, analysis, or review.
   JSON blocks with page locations.
 - **Tables, figures, and formulas.** Keep rows, columns, merged cells, and headers in Markdown or HTML tables.
   Read display equations as LaTeX and optionally generate figure summaries.
+- **Signatures, in Agentic mode.** A handwritten signature becomes a block of its own, `[Signature: Ann Lee]`, with the
+  name printed under or beside it. It says that a page is signed and by whom, not that the signature is genuine.
 - **PDFs and scanned images.** Apply OCR, straighten rotated pages, and split two-page spreads. Accepts PDF, PNG,
   JPEG, and TIFF, up to 50 MB and 500 pages per file by default.
 - **Three parse modes.** Standard is the default. Fast reads text-only PDFs by rules, with no AI model
-  ([`docs/fast-mode.md`](docs/fast-mode.md)); it cannot read scans. Vision reads each page with a vision model, with
+  ([`docs/fast-mode.md`](docs/fast-mode.md)); it cannot read scans. Agentic reads each page with a vision model, with
   Standard as a per-page fallback. Identical uploads in the same organization reuse a compatible parse.
 
 ### Extract
@@ -118,7 +120,7 @@ you rely on them: see the last point.
 1. **Upload.** Studio proxies the request to FastAPI. The API saves the original to the shared file volume before
    committing the document and any parse job to Postgres.
 2. **Parse.** The main worker claims the job with `FOR UPDATE SKIP LOCKED`. Standard mode can use the GPU parse
-   service or run Docling locally. Fast mode runs in the worker, on the CPU. Vision mode sends page images to a
+   service or run Docling locally. Fast mode runs in the worker, on the CPU. Agentic mode sends page images to a
    separate model endpoint and uses local Docling for pages it cannot read. The worker saves immutable parse
    artifacts. A second worker takes only index, extraction and split jobs, so they keep moving during a long
    parse.
@@ -272,7 +274,7 @@ erDiagram
         string sha256 "identical files reuse a result"
         int page_count
         jsonb retrieval "chunking settings"
-        jsonb parsing "fast, standard or vision"
+        jsonb parsing "fast, standard or agentic"
         timestamptz expires_at "48 h after first parse"
     }
     jobs {
@@ -428,16 +430,19 @@ documents, tuned on a dev half, the holdout half run once). Details: [`docs/m3-e
 | Lists, Tier A (55 lists, 737 items, 2,904 cells) | item recall / precision / cells right | 0.999 / 1.000 / 0.999 |
 | Time per document | 1 page / 11–50 pages / 51–150 pages, p50 | 12.1 s / 34.2 s / 53.7 s |
 
-Parsing is measured with `tools/table_bench.py` and `tools/label_bench.py`. `vision` mode (OvisOCR3) against `standard`
+Parsing is measured with `tools/table_bench.py` and `tools/label_bench.py`. `agentic` mode (OvisOCR3) against `standard`
 (Docling), on the same documents ([`docs/m4-eval.md`](docs/m4-eval.md), [`docs/table-benchmark.md`](docs/table-benchmark.md)):
 
-| Set | Measure | `standard` | `vision` |
+| Set | Measure | `standard` | `agentic` |
 |---|---|---:|---:|
 | 90 generated tables | TEDS | 0.995 | 0.985 |
 | Bookmarked headings, 7 documents | found as headings | 0.928 | 0.920 |
 | Running headers and footers | typed as such | 0.815 | 0.951 |
 | Fields, Tier B dev (26 documents) | accuracy | 0.865 | 0.928 |
 | Fields, Tier B dev, scanned values | accuracy | 0.846 | 0.962 |
+
+These are from December 2026. Since then `agentic` mode has gained headings, scanned tables and signatures:
+[`docs/agentic-eval.md`](docs/agentic-eval.md).
 
 ## Run it locally
 
@@ -603,7 +608,7 @@ On Windows, Lexer Studio runs in WSL2.
 | API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, uv |
 | Database and queue | PostgreSQL 18, pgvector (`halfvec`), full-text search, `SKIP LOCKED` jobs |
 | Parsing | Docling, docling-layout-heron (RT-DETRv2), TableFormer, RapidOCR (PP-OCRv6), CodeFormulaV2, pypdfium2 |
-| Vision parsing | OvisOCR3 on vLLM |
+| Agentic parsing | OvisOCR3 on vLLM |
 | Search and answers | Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, Qwen3.5-4B on vLLM; rapidfuzz quote checks |
 | Split | Qwen3.5-27B-FP8 on vLLM, reading page text and page images |
 | GPUs | Modal: A10 (or L40S), memory snapshots for fast starts, on demand; an H100 for Split |
@@ -618,7 +623,8 @@ No AGPL, GPL or non-commercial dependency is in the product path (so no PyMuPDF,
 backend/lexer_studio/
   api.py, auth.py, jobs.py, worker.py, deletion.py, db.py, storage.py
   parse/        the Docling pipeline: layout, OCR, tables, figures, orientation, chunked parsing
-  vlmparse/     vision mode: the document VLM client and its adapter to the same result format
+  vlmparse/     agentic mode: the document VLM client and its adapter to the same result format
+  signatures/   agentic mode: where a page is signed, and the name printed with it
   retrieval/    chunking, indexing, hybrid search, grounded answers
   extract/      schema compiler, context, model calls, value checks, lists
   notebooks/    notebooks: files, tags and filters, search, chat, removal

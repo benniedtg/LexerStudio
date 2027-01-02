@@ -150,12 +150,12 @@ parses it on this host only when no GPU comes within `LEXER_STUDIO_REMOTE_WAIT_S
 Then `docker compose up -d worker`. Each published parse logs where it ran: `docker compose logs worker | grep
 succeeded` shows `GPU (NVIDIA A10)`, `CPU (<why>)` or `copied from <result>` (an identical file, docs/worker.md).
 
-### Vision parsing (M4)
+### Agentic parsing (M4)
 
 A document is parsed `standard` (the default: the parse service above), `fast` (rules on this host's CPU, no model or
-GPU, `docs/fast-mode.md`) or `vision` (its `parsing` setting, chosen in Studio or on the API). Vision runs in this host's worker, which sends each page to the document VLM's own GPU app on
+GPU, `docs/fast-mode.md`) or `agentic` (its `parsing` setting, chosen in Studio or on the API). Agentic runs in this host's worker, which sends each page to the document VLM's own GPU app on
 Modal (OvisOCR3, `backend/lexer_studio/gpu/vlmparse_app.py`); a page the model can't read falls back to the parser on this
-host's CPU. Vision never goes to the parse service, so a vision page bills only the VLM's GPU.
+host's CPU. Agentic never goes to the parse service, so an agentic page bills only the VLM's GPU.
 
 Deploy the app from this Mac under its production name (the default name is the dev app):
 
@@ -171,10 +171,10 @@ but page images then leave the region. In `.env`:
 - `LEXER_STUDIO_VLM_PARSER_URL`: the `ovisocr3` server URL the deploy prints.
 - `LEXER_STUDIO_MODEL_API_KEY`: already set for the model server; the VLM app checks the same key.
 
-Without `LEXER_STUDIO_VLM_PARSER_URL`, a vision request is refused (`422 vision_unavailable`). Queuing a vision job wakes
+Without `LEXER_STUDIO_VLM_PARSER_URL`, an agentic request is refused (`422 agentic_unavailable`). Queuing an agentic job wakes
 the app (a cold start took about 4.5 minutes); the worker waits for it up to `LEXER_STUDIO_VLM_PARSER_WAIT_S` (900 s), then
-parses the remaining pages in standard mode. The vision parse version is
-`docker compose exec worker python -c "from lexer_studio.parse import version; print(version.parse_version('vision'))"`;
+parses the remaining pages in standard mode. The agentic parse version is
+`docker compose exec worker python -c "from lexer_studio.parse import version; print(version.parse_version('agentic'))"`;
 it changes with `lexer_studio/vlmparse`, the app file or the model's revision, so deploy the VLM app from the same commit.
 
 ## 10. Connect the existing VPS to GitHub Actions
@@ -295,9 +295,9 @@ own temporary Docker config. The backend build cache stays in the private backen
    GitHub runs both PR checks, publishes the two images, and passes their immutable digests to the VPS.
 3. If the guard detects a different parse version or GPU tree, deploy the matching Modal apps from the exact
    **release SHA**. From `backend/` in that checkout, use `uv run --locked modal deploy -m lexer_studio.gpu.parse_app`.
-   Also deploy `lexer_studio.gpu.models_app` when it changed, and the vision app when it changed, under its production
+   Also deploy `lexer_studio.gpu.models_app` when it changed, and the document VLM's app when it changed, under its production
    name: `LEXER_STUDIO_VLMPARSE_APP=lexer-studio-vlmparse uv run --locked modal deploy -m lexer_studio.gpu.vlmparse_app`
-   (without the name it deploys the dev app; §9, "Vision parsing").
+   (without the name it deploys the dev app; §9, "Agentic parsing").
    Rerun the manual workflow with **modal_deployed** checked. This checkbox records the operator's confirmation.
 4. Allow the worker up to an hour to finish its current job. The workflow has up to 90 minutes for the VPS
    deployment job. The script applies the candidate schema, atomically installs the pins and Compose file, and

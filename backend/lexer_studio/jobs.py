@@ -57,7 +57,7 @@ def enqueue_parse(
     if parsing is not None:
         doc.parsing = parsing.model_dump()
     mode = ParseConfig.model_validate(doc.parsing).mode
-    if mode == "vision":
+    if mode == "agentic":
         warm.start()  # a cold model server takes minutes: start it while the job waits
     # The job keeps the mode it was queued with (the document's setting can change later), for monitoring. The
     # worker reads the document's, which cannot change while the job is queued or running (409 already_running).

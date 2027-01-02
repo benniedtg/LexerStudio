@@ -44,7 +44,7 @@ def pdf_path(stem: str) -> Path:
     raise FileNotFoundError(stem)
 
 
-def parse_vlm(stem: str, workdir: Path, client, *, deadline_for=None, mode: str = "vision"):
+def parse_vlm(stem: str, workdir: Path, client, *, deadline_for=None, mode: str = "agentic"):
     """parse_document on a generated PDF in parse `mode` and with `client` as the VLM client (a client, or the
     function that makes one)."""
     from lexer_studio.config import settings

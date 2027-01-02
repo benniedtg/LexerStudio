@@ -14,7 +14,7 @@ export function NewNotebook() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [config, setConfig] = useState<NotebookConfig>(DEFAULT_NOTEBOOK_CONFIG);
-  const [visionUnavailable, setVisionUnavailable] = useState<string | null>(null);
+  const [agenticUnavailable, setAgenticUnavailable] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,11 +28,11 @@ export function NewNotebook() {
       const notebook = await createNotebook(name.trim(), config);
       router.replace(`/notebooks/${encodeURIComponent(notebook.id)}?add=1`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "vision_unavailable") {
-        // The server cannot say this beforehand: Vision is switched off here, with its reason.
-        setVisionUnavailable(e.message);
+      if (e instanceof ApiError && e.code === "agentic_unavailable") {
+        // The server cannot say this beforehand: Agentic is switched off here, with its reason.
+        setAgenticUnavailable(e.message);
         setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "standard" } }));
-        setError("Vision is not available, so the notebook was not made. Standard parsing is selected: create it again, or ask the operator to configure a document VLM.");
+        setError("Agentic is not available, so the notebook was not made. Standard parsing is selected: create it again, or ask the operator to configure a document VLM.");
       } else {
         setError(e instanceof Error ? e.message : String(e));
       }
@@ -71,7 +71,7 @@ export function NewNotebook() {
 
             <section aria-labelledby="nb-step-config" className="space-y-3 rounded-2xl bg-panel p-5 edged">
               <h2 id="nb-step-config" className="font-semibold">2. Configuration</h2>
-              <NotebookConfigFields config={config} onChange={setConfig} visionUnavailable={visionUnavailable} idPrefix="new-nb" />
+              <NotebookConfigFields config={config} onChange={setConfig} agenticUnavailable={agenticUnavailable} idPrefix="new-nb" />
             </section>
 
             <section aria-labelledby="nb-step-files" className="rounded-2xl bg-panel p-5 edged">

@@ -1,20 +1,24 @@
 """Public response contracts."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 BlockType = Literal[
-    "Title", "Section Header", "Header", "Footer", "Text", "Table", "Figure", "Key Value", "List Item", "Checkbox"
+    "Title", "Section Header", "Header", "Footer", "Text", "Table", "Figure", "Key Value", "List Item", "Checkbox",
+    "Signature",
 ]
 TextSource = Literal["native", "ocr", "mixed", "none"]
 TableFormat = Literal["markdown", "html"]
 EnhanceScope = Literal["text", "table", "figure"]
 PassStage = Literal["primary", "tables", "ocr_fallback", "vlm", "vlm_parse", "text"]
 # How a document's pages are read. fast: rules over the PDF's own characters, no model (fastmode/). standard: Docling.
-# vision: a document VLM.
-ParseMode = Literal["fast", "standard", "vision"]
+# agentic: a document VLM. It was called "vision" until 2027-01-01: stored results and API clients may still say so.
+_Mode = Literal["fast", "standard", "agentic"]
+PARSE_MODES = get_args(_Mode)
+RENAMED_MODES = {"vision": "agentic"}
+ParseMode = Annotated[_Mode, BeforeValidator(lambda mode: RENAMED_MODES.get(mode, mode) if isinstance(mode, str) else mode)]
 ChunkKind = Literal["chunk", "table_row", "figure"]
 
 
@@ -81,6 +85,7 @@ class Block(BaseModel):
     figure_text: str | None = None
     chart: ChartData | None = None
     figure_class: str | None = None
+    signer: str | None = None  # Signature only: the name printed with it, else as read from the strokes (low)
 
 
 class Chunk(BaseModel):
@@ -163,7 +168,7 @@ class EnhanceConfig(BaseModel):
 
 class ParseConfig(BaseModel):
     """How a document's pages are read. fast: by rules from the PDF's own characters; a scan is refused (no_text).
-    standard: the Docling pipeline. vision: a document VLM reads every page (a page it cannot read falls back to
+    standard: the Docling pipeline. agentic: a document VLM reads every page (a page it cannot read falls back to
     Docling)."""
 
     mode: ParseMode = "standard"

@@ -10,7 +10,8 @@ export type BlockType =
   | "Figure"
   | "Key Value"
   | "List Item"
-  | "Checkbox";
+  | "Checkbox"
+  | "Signature";
 
 export interface BBox {
   left: number;
@@ -57,6 +58,8 @@ export interface Block {
   figure_text?: string | null;
   chart?: { columns: string[]; rows: string[][] } | null;
   figure_class?: string | null;
+  /** Signatures: the name printed with it, else as read from the strokes (low confidence). */
+  signer?: string | null;
 }
 
 export interface PageInfo {
@@ -148,7 +151,7 @@ export interface EnhanceConfig {
   correct: EnhanceScope[];
 }
 
-export type ParseMode = "fast" | "standard" | "vision";
+export type ParseMode = "fast" | "standard" | "agentic";
 export interface ParseConfig {
   mode: ParseMode;
 }

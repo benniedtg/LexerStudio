@@ -6,7 +6,7 @@ from docling_core.transforms.serializer.html import HTMLDocSerializer
 from docling_core.transforms.serializer.markdown import MarkdownDocSerializer
 from docling_core.types.doc import DoclingDocument, TableData
 from docling_core.types.doc import TableCell as DoclingCell
-from lxml import html
+from lxml import etree, html
 
 from lexer_studio.parse.adapter import _table_format
 from lexer_studio.parse.vlm import _table_data
@@ -23,6 +23,11 @@ _MARK_COMMANDS = {
 _MARK_COMMAND = re.compile(r"\\(?:[A-Za-z]+|#)")
 _MARK_TEXT = re.compile(r"[A-Za-z0-9*,\s\u2020\u2021\u00a7\u00b6\u22c6#]*")
 _GROUP_BRACES = re.compile(r"\{+([^{}]*)\}+")
+# Plain words under a line ($\underline{\text{May 2029}}$, $\underline{1769}$), how OvisOCR3 writes a blank that was
+# filled in, with the spaces it puts around it. One or two letters alone are a formula's variable.
+_UNDERLINED = re.compile(
+    r"[ \t]*\$\s*\\underline\{\s*(?:\\text\{([^{}$\\]*)\}|(\d[^{}$\\]*|[^{}$\\]{3,}))\s*\}\s*\$(?:[ \t]+(?=[,.;:)]))?"
+)
 OTSL_TOKEN = re.compile(r"<(fcel|ecel|lcel|ucel|xcel|ched|rhed|srow|nl)>")
 _BREAK = re.compile(r"<br\s*/?>|</li\s*>|</p\s*>", re.IGNORECASE)
 _BULLET = re.compile(r"<li\b[^>]*>", re.IGNORECASE)
@@ -30,6 +35,7 @@ _BULLET = re.compile(r"<li\b[^>]*>", re.IGNORECASE)
 _NUMBER = re.compile(r"[\s$€£(+-]*\d[\d,.\s]*[%)]?")
 _YEAR = re.compile(r"(?:FY\s*)?(?:19|20)\d\d")  # a header's year, as opposed to an amount
 MAX_HEADER_ROWS = 3
+MAX_GRID = 6000  # cells of a padded grid: more is a reply gone wrong, not a table on a page
 
 
 def _mark(found: re.Match) -> str:
@@ -43,8 +49,8 @@ def _mark(found: re.Match) -> str:
 def plain_marks(text: str) -> str:
     """Inline math that is only one superscript or subscript of marks (digits, letters, *, commas, \\dagger \\ddagger \\S
     \\P \\ast \\star \\#), how OvisOCR3 writes an affiliation or footnote mark ($^{1,2,*}$), as the characters the page
-    prints. Any other math is left as written."""
-    return _MARK_MATH.sub(_mark, text)
+    prints, and underlined words as the words. Any other math is left as written."""
+    return _MARK_MATH.sub(_mark, _UNDERLINED.sub(lambda found: " " + (found[1] or found[2] or "").strip(), text))
 
 
 def _plain_math(text: str) -> str:
@@ -89,13 +95,62 @@ def otsl_grid(markup: str) -> TableData | None:
 
 
 def html_grid(markup: str) -> TableData | None:
-    """HTML <table> as a grid (parse/vlm.py's reader); None when it is not one rectangular table. A line break or the
-    end of a list item or paragraph is a space, and a list item starts with the bullet the page prints for it, so a
-    cell's items stay apart (<ul> items would otherwise run together)."""
-    data = _table_data(_BREAK.sub(" ", _BULLET.sub(" \u2022 ", markup)))
+    """HTML <table> as a grid: parse/vlm.py's reader, and for a table it refuses because rows are short or merged cells
+    overlap, `_padded_grid`; None when it is not one table. A line break or the end of a list item or paragraph is a
+    space, and a list item starts with the bullet the page prints for it, so a cell's items stay apart (<ul> items
+    would otherwise run together)."""
+    markup = _BREAK.sub(" ", _BULLET.sub(" \u2022 ", markup))
+    data = _table_data(markup) or _padded_grid(markup)
     if data is not None:
         data = data.model_copy(update={"table_cells": [c.model_copy(update={"text": plain_marks(c.text)}) for c in data.table_cells]})
     return data
+
+
+def _span(value: str | None) -> int:
+    return max(int(value), 1) if value and value.strip().isdecimal() else 1
+
+
+def _padded_grid(markup: str) -> TableData | None:
+    """HTML <table> as a grid, every place no cell covers an empty cell: the model leaves cells out of a messy scan's
+    rows, and a table with a gap is worth more than its text in one paragraph. A merged cell stops where another cell
+    begins, and at the last row."""
+    try:
+        trees = html.fromstring(markup, parser=html.HTMLParser(no_network=True)).xpath("descendant-or-self::table")
+    except (etree.ParserError, ValueError):
+        return None
+    if len(trees) != 1:
+        return None
+    rows = trees[0].xpath("./tr|./thead/tr|./tbody/tr|./tfoot/tr")
+    cells: list[DoclingCell] = []
+    taken: set[tuple[int, int]] = set()
+
+    def add(row: int, col: int, down: int, across: int, **cell) -> None:
+        taken.update((r, c) for r in range(row, row + down) for c in range(col, col + across))
+        cells.append(DoclingCell(
+            start_row_offset_idx=row, end_row_offset_idx=row + down, start_col_offset_idx=col, end_col_offset_idx=col + across,
+            row_span=down, col_span=across, **cell,
+        ))
+
+    for r, tr in enumerate(rows):
+        c, tags = 0, tr.xpath("./td|./th")
+        header_row = tr.getparent().tag == "thead" or all(tag.tag == "th" for tag in tags)
+        for tag in tags:
+            while (r, c) in taken:
+                c += 1
+            across, down = _span(tag.get("colspan")), min(_span(tag.get("rowspan")), len(rows) - r)
+            if (c + across) * len(rows) > MAX_GRID:
+                return None
+            across = next((k for k in range(1, across) if (r, c + k) in taken), across)
+            down = next((k for k in range(1, down) if any((r + k, c + i) in taken for i in range(across))), down)
+            add(r, c, down, across, text=" ".join(tag.text_content().split()),
+                column_header=tag.tag == "th" and header_row, row_header=tag.tag == "th" and not header_row)
+            c += across
+    if not cells:
+        return None
+    width = max(c for _, c in taken) + 1
+    for r, c in [(r, c) for r in range(len(rows)) for c in range(width) if (r, c) not in taken]:
+        add(r, c, 1, 1, text="")
+    return TableData(num_rows=len(rows), num_cols=width, table_cells=cells)
 
 
 def plain_text(markup: str) -> str:

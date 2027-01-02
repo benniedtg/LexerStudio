@@ -171,9 +171,9 @@ def test_header_rows_are_flagged_when_the_model_flagged_none():
     assert tables.with_header_rows(flagged) is flagged
 
 
-def test_a_table_without_a_rectangular_grid_keeps_its_text():
+def test_markup_that_is_not_one_table_keeps_its_text():
     record_ = {"model": "ovisocr3", "finish_reason": "stop", "raw": json.dumps([
-        {"bbox": [0, 0, 500, 500], "category": "table", "content": "<table><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>"},
+        {"bbox": [0, 0, 500, 500], "category": "table", "content": "<table><tr><td>a</td></tr></table><table><tr><td>b</td><td>c</td></tr></table>"},
     ])}
     (found,) = ovis.read_regions(record_, 1)
     assert found.table is None and found.text == "a b c"

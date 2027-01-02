@@ -2,6 +2,7 @@
 confidence. A page with a text layer is read twice: the PDF's own characters win where the model agrees (R3)."""
 
 import re
+import unicodedata
 
 from lexer_studio.parse.adapter import HIGH_CONFIDENCE, compact_latex, well_formed_latex
 from lexer_studio.parse.vlm import AGREE_MIN
@@ -15,7 +16,7 @@ from lexer_studio.schema import (
 )
 from lexer_studio.vlmparse import cells, tables, words
 from lexer_studio.vlmparse.agree import agreement as _agreement
-from lexer_studio.vlmparse.agree import spaced
+from lexer_studio.vlmparse.agree import spaced, unbroken
 from lexer_studio.vlmparse.regions import Box, Region
 from lexer_studio.vlmparse.words import NativePage, Word
 
@@ -37,6 +38,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
     "image": "Figure",
     "chart": "Figure",
     "seal": "Figure",
+    "signature": "Signature",  # lexer_studio/signatures
 }  # everything else (text, abstract, footnotes, captions, formulas, aside and vertical text, ...) is "Text"
 FIGURES = frozenset({"image", "chart", "seal"})
 FORMULAS = frozenset({"display_formula", "inline_formula"})
@@ -119,6 +121,8 @@ class Reader:
             return self._table(region)
         if kind == "Figure":
             return self._figure(region)
+        if kind == "Signature":
+            return self._signature(region)
         if region.kind in FORMULAS:
             return self._plain(region, kind, _latex(region.text))
         return self._text(region, kind)
@@ -134,6 +138,12 @@ class Reader:
         found = region.text and not _IMAGE_TAG.match(region.text)
         block = self._plain(region, "Figure", "")
         block.figure_text = region.text if found else None
+        return block
+
+    def _signature(self, region: Region) -> Block:
+        """High when the signer's name is printed beside the signature: a name read only from the strokes is a guess."""
+        block = self._plain(region, "Signature", region.text)
+        block.signer, block.confidence = region.signer, "high" if region.sure else "low"
         return block
 
     def _text(self, region: Region, kind: BlockType) -> Block:
@@ -154,7 +164,7 @@ class Reader:
         """R3: the text layer's characters, where the model's text agrees; where it differs the model's text stays,
         low, with the text layer's reading kept in `vlm`."""
         ours = " ".join(_lines(block.content))
-        before = words.join_lines(pdf)
+        before = unbroken(pdf, ours)
         agreement = _agreement(before, ours)
         block.granular_confidence = GranularConfidence(parse_confidence=round(agreement, 3), weakest_source="text", text_source="native")
         if agreement >= TEXT_AGREE:
@@ -185,6 +195,8 @@ class Reader:
         out = []
         for lines in _paragraphs(left):
             text = "\n".join(" ".join(w.text for w in line) for line in lines)
+            if not any(c.isalnum() or unicodedata.category(c) == "So" for c in text):
+                continue  # what is left of a boxed page number ("- -"), a rule drawn with dashes; a check mark stays
             around = [w.box for line in lines for w in line]
             corners = (min(b[0] for b in around), min(b[1] for b in around), max(b[2] for b in around), max(b[3] for b in around))
             out.append(Block(

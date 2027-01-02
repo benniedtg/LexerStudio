@@ -14,12 +14,12 @@ export const DEFAULT_NOTEBOOK_CONFIG: NotebookConfig = {
 export const sizeValid = (size: number) => Number.isInteger(size) && size >= CHUNK_SIZE.min && size <= CHUNK_SIZE.max;
 
 /** A notebook's configuration, chosen before any file: the parse mode, chunk size and table summaries. Figures are
- *  always summarized when a vision model is available. `visionUnavailable`: why Vision cannot be chosen, when the
+ *  always summarized when a vision model is available. `agenticUnavailable`: why Agentic cannot be chosen, when the
  *  server said so. */
-export function NotebookConfigFields({ config, onChange, visionUnavailable = null, idPrefix }: {
+export function NotebookConfigFields({ config, onChange, agenticUnavailable = null, idPrefix }: {
   config: NotebookConfig;
   onChange: (config: NotebookConfig) => void;
-  visionUnavailable?: string | null;
+  agenticUnavailable?: string | null;
   idPrefix: string;
 }) {
   const size = config.retrieval.chunking.size;
@@ -30,7 +30,7 @@ export function NotebookConfigFields({ config, onChange, visionUnavailable = nul
         name={`${idPrefix}-parse-mode`}
         mode={config.parsing.mode}
         onChange={(mode) => onChange({ ...config, parsing: { ...config.parsing, mode } })}
-        unavailable={visionUnavailable ? { vision: visionUnavailable } : undefined}
+        unavailable={agenticUnavailable ? { agentic: agenticUnavailable } : undefined}
       />
       <TableSummariesRow
         id={`${idPrefix}-summaries`}

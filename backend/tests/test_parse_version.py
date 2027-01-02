@@ -17,8 +17,8 @@ def _version(monkeypatch, mode="standard", **values) -> str:
 
 def test_the_document_vlm_and_its_model_change_the_version(monkeypatch):
     standard = _version(monkeypatch)
-    ovis = _version(monkeypatch, "vision", vlm_parser_model="ovisocr3")
-    paddle = _version(monkeypatch, "vision", vlm_parser_model="paddleocr-vl")
+    ovis = _version(monkeypatch, "agentic", vlm_parser_model="ovisocr3")
+    paddle = _version(monkeypatch, "agentic", vlm_parser_model="paddleocr-vl")
     assert len({standard, ovis, paddle}) == 3
 
 
@@ -28,4 +28,4 @@ def test_the_vlm_model_setting_alone_leaves_the_standard_version(monkeypatch):
 
 def test_standard_is_the_version_without_a_mode(monkeypatch):
     version.parse_version.cache_clear()
-    assert version.parse_version() == version.parse_version("standard") != version.parse_version("vision")
+    assert version.parse_version() == version.parse_version("standard") != version.parse_version("agentic")

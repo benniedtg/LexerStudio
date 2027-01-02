@@ -405,7 +405,7 @@ Extract cites `(parse_result_id, block id)`.
       "enriched": null, "enrichment_success": false,
       "blocks": [                                       // reading order, page by page
         { "id": "p1-b3",                                // page and position; stable within this result
-          "type": "Title|Section Header|Header|Footer|Text|Table|Figure|Key Value|List Item|Checkbox",
+          "type": "Title|Section Header|Header|Footer|Text|Table|Figure|Key Value|List Item|Checkbox|Signature",
           "content": "…",                               // text; Table: Markdown or HTML; Figure: description when present, otherwise caption
           "bbox": { "left": 0.08, "top": 0.12, "width": 0.84, "height": 0.05,   // 0–1, top-left, display frame
                     "page": 1, "original_page": 1 },     // original_page: in the source document
@@ -415,6 +415,7 @@ Extract cites `(parse_result_id, block id)`.
                                    "text_source": "native" | "ocr" | null },
           "level": 2,                                   // Section Header only, 1 = top
           "font_size": 10.5,                            // points; text blocks only
+          "signer": "Ann Lee",                          // Signature only
           "table_format": "markdown" | "html",          // Table only; null until structure is recognized
           "cells": [ { "row": 0, "col": 0, "row_span": 1, "col_span": 2,   // Table only; null until recognized
                        "text": "Revenue", "is_column_header": true, "is_row_header": false,
@@ -475,6 +476,11 @@ Extract cites `(parse_result_id, block id)`.
 - `Checkbox`: a region the layout model calls a checkbox, or a text line, list item or heading holding a box
   character (☒ ☑ ☐). Its content keeps those characters, which say what is ticked even when a line holds several
   ("Yes ☒ No ☐"); without them it starts `[x] ` or `[ ] ` from the layout model's label.
+- `Signature` (agentic mode only): a handwritten signature, as `[Signature: Ann Lee]` with the words of its line around
+  it ("By: [Signature: Ann Lee]"). The figure classifier finds it in the page image (`lexer_studio/signatures`). `signer`
+  is the name printed under or beside it; when none is printed, the name the model read in the strokes, `low`; when it
+  read none, null and `[Signature]`. It says that a signature is there, not that it is genuine. A typed `/s/ Ann Lee`
+  stays `Text`, and a signature inside a table stays the text of its cell.
 - `parse_confidence` is the weakest of the layout region's confidence, its OCR
   confidence (or the page's native-text score), and for a table its table check
   (stage 5b). It is null when the block has no layout region. `weakest_source` records the original score's
@@ -1234,7 +1240,7 @@ A notebook is a folder of files in Lexer Studio that is searched and chatted wit
 phases (N0–N6) are in `docs/notebook-plan.md`; this section is the contract.
 
 **Configuration.** `notebooks.config` = `{parsing, enhance, retrieval: {chunking, table_summaries}}`, validated by the
-documents' own models (`ParseConfig`, `EnhanceConfig`, `RetrievalConfig`), with `vision` refused when it isn't
+documents' own models (`ParseConfig`, `EnhanceConfig`, `RetrievalConfig`), with `agentic` refused when it isn't
 available, as batches do. It is chosen when the notebook is made, before any file. A file added to the notebook gets
 a copy in its document's `parsing`, `enhance` and `retrieval` columns, with `retrieval.enabled` and
 `retrieval.file_context` true, so the parse and index jobs run unchanged.
@@ -1535,7 +1541,7 @@ and scoped to the key's organization.
 | POST · DELETE | `/splits/{id}/moves` | M6 | POST moves a page by hand: `{page, with_page}` into the document that holds `with_page`, `{page, category}` into a new document. DELETE undoes all moves. Both return the split, as GET does |
 | GET | `/documents/{id}/splits` | M6 | the document's splits, newest first, cursor pagination, without segments |
 | GET/POST | `/review/items` · `/review/items/{id}/resolve` | M7 | review queue |
-| POST | `/notebooks` | rev 4.2 | `{name, config}` → notebook. `config` is `{parsing, enhance, retrieval: {chunking, table_summaries}}`; `400` for an invalid one, `vision` refused when unavailable |
+| POST | `/notebooks` | rev 4.2 | `{name, config}` → notebook. `config` is `{parsing, enhance, retrieval: {chunking, table_summaries}}`; `400` for an invalid one, `agentic` refused when unavailable |
 | GET | `/notebooks` · `/notebooks/{id}` | rev 4.2 | list (cursor pagination) and one: name, config, `config_version`, file counts per status |
 | PATCH | `/notebooks/{id}` | rev 4.2 | `{name?, config?}`; a config change re-processes every file; `409 config_change_running` |
 | DELETE | `/notebooks/{id}` | rev 4.2 | deletes the notebook, its files and conversations; `202` while in progress |

@@ -181,18 +181,18 @@ def process(job: jobs.ClaimedJob, converter: Converter | InlineConverter | None)
 
 def ran_on(stats: dict) -> str:
     """Where an attempt was parsed, for the log (users aren't shown it): the GPU service, the CPU here and why, the
-    document VLM (vision mode; the pages it could not read are parsed on the CPU here), or nowhere (a copy of an
+    document VLM (agentic mode; the pages it could not read are parsed on the CPU here), or nowhere (a copy of an
     identical file's result)."""
     if "reused_from" in stats:
         return f"copied from {stats['reused_from']}"
     processing = stats.get("processing") or {}
     if processing.get("mode") == "fast":
         return "CPU (fast: rules, no model)"
-    if processing.get("mode") == "vision":
+    if processing.get("mode") == "agentic":
         read = [p for p in processing.get("passes", []) if p["stage"] == "vlm_parse"]
         count = sum(p["pages"][1] - p["pages"][0] + 1 for p in read)
         if not count:
-            return "CPU (vision: the document VLM read no page)"
+            return "CPU (agentic: the document VLM read no page)"
         rest = "" if count == stats["pages"] else "; the rest on the CPU"
         return f"document VLM ({read[0]['model']}, {count} of {stats['pages']} pages{rest})"
     service = stats.get("parse_service")

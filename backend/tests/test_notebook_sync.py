@@ -427,8 +427,8 @@ def test_an_invalid_change_is_refused(client, orgs, session, model_server, monke
     assert _patch(client, key, notebook_id, config={"parsing": {"mode": "bogus"}}).status_code == 400
     assert _patch(client, key, notebook_id).status_code == 400
     monkeypatch.setattr(settings, "vlm_parser_url", "")
-    r = _patch(client, key, notebook_id, config={"parsing": {"mode": "vision"}})
-    assert (r.status_code, r.json()["error"]["code"]) == (422, "vision_unavailable")
+    r = _patch(client, key, notebook_id, config={"parsing": {"mode": "agentic"}})
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "agentic_unavailable")
     assert (_jobs(session), client.get(f"/v1/notebooks/{notebook_id}", headers=auth(key)).json()["config_version"]) == (jobs, 1)
 
 
@@ -682,12 +682,12 @@ def test_a_change_is_refused_while_only_a_pending_replacement_has_a_job(client, 
 def test_a_refused_upload_deletes_nothing(client, orgs, session, monkeypatch):
     key, _ = orgs
     monkeypatch.setattr(settings, "vlm_parser_url", "http://vlm.test")
-    notebook_id = _notebook(client, key, config={"parsing": {"mode": "vision"}})
+    notebook_id = _notebook(client, key, config={"parsing": {"mode": "agentic"}})
     _file(client, key, notebook_id, "a.pdf")
     pending = _replace(client, key, notebook_id).json()["file"]["replacement"]["document_id"]
     monkeypatch.setattr(settings, "vlm_parser_url", "")
     r = _replace(client, key, notebook_id, "ledger.pdf")
-    assert (r.status_code, r.json()["error"]["code"]) == (422, "vision_unavailable")
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "agentic_unavailable")
     assert _doc(session, pending).lifecycle == "active"
 
 

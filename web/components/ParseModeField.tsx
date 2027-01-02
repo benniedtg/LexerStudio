@@ -5,7 +5,7 @@ import type { ParseMode } from "@/lib/types";
 const PARSE_MODES: { mode: ParseMode; label: string; hint: string }[] = [
   { mode: "fast", label: "Fast", hint: "Fastest option, no AI model. Best for simple, text-only PDFs; cannot read scans." },
   { mode: "standard", label: "Standard", hint: "Reads tables, figures and scans." },
-  { mode: "vision", label: "Vision", hint: "A vision model reads every page. Slower; best for scans and complex tables." },
+  { mode: "agentic", label: "Agentic", hint: "A vision model reads every page and its text is checked against the page. Slower; best for scans, signatures and complex tables." },
 ];
 
 export const MODE_LABELS = Object.fromEntries(PARSE_MODES.map((o) => [o.mode, o.label])) as Record<ParseMode, string>;

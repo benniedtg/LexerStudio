@@ -1190,7 +1190,7 @@ opened. The complete license is preserved in
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
           <path data-graph-role="automatic-crossover-underlay" d="M 774 508 L 774 654" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="vision-parser" data-edge-label="Vision if configured" data-edge-key="9" data-edge-id="vision-pages" data-composition-points="774,508;774,654" data-composition-crossover="halo" data-composition-independent="true" d="M 774 508 L 774 654" class="a-default" data-animate="edge" style="--step: 9;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="worker" data-edge-to="vision-parser" data-edge-label="Agentic if configured" data-edge-key="9" data-edge-id="vision-pages" data-composition-points="774,508;774,654" data-composition-crossover="halo" data-composition-independent="true" d="M 774 508 L 774 654" class="a-default" data-animate="edge" style="--step: 9;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
           <path data-graph-role="automatic-crossover-underlay" d="M 698 492 L 603 492 Q 595 492 595 500 L 595 654" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1401,9 +1401,9 @@ opened. The complete license is preserved in
           <rect x="867.8" y="553" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
           <text x="916" y="563" class="t-edge-default" font-size="10" font-weight="500" textLength="92.39999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">Fast if configured</text>
         </g>
-        <g data-edge-from="worker" data-edge-to="vision-parser" data-edge-label="Vision if configured" data-edge-key="9" data-edge-id="vision-pages">
+        <g data-edge-from="worker" data-edge-to="vision-parser" data-edge-label="Agentic if configured" data-edge-key="9" data-edge-id="vision-pages">
           <rect x="662" y="574" width="106" height="14" rx="3" class="c-mask"/>
-          <text x="715" y="584" class="t-edge-default" font-size="10" font-weight="500" textLength="102" lengthAdjust="spacingAndGlyphs" text-anchor="middle">Vision if configured</text>
+          <text x="715" y="584" class="t-edge-default" font-size="10" font-weight="500" textLength="102" lengthAdjust="spacingAndGlyphs" text-anchor="middle">Agentic if configured</text>
         </g>
         <g data-edge-from="worker" data-edge-to="model-server" data-edge-label="Enhance and infer" data-edge-key="10" data-edge-id="worker-inference">
           <rect x="549.2" y="553" width="91.6" height="14" rx="3" class="c-mask"/>

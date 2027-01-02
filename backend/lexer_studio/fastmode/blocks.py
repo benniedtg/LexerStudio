@@ -152,10 +152,10 @@ class Blocks:
 
     def _is_bookmarked(self, page: PageText, text: str) -> bool:
         """Whether one of the PDF's bookmarks leads to this text on this page. Either can be without its number."""
-        return self._name(text) in {self._name(title) for title in page.bookmarks} - {""}
+        return self.name(text) in {self.name(title) for title in page.bookmarks} - {""}
 
     @staticmethod
-    def _name(title: str) -> str:
+    def name(title: str) -> str:
         return re.sub(r"^(?:\d+ )+", "", " ".join(re.findall(r"\w+", title.lower())))
 
     def _spacing(self, lines: list[Line]) -> float:

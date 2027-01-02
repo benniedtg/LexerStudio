@@ -190,6 +190,17 @@ def _build(chain: _Chain) -> LogicalTable:
                         tuple(p.block.bbox.page for p in chain.parts), tuple(chain.repeats), columns, tuple(rows))
 
 
+def number_columns(table: LogicalTable) -> set[int]:
+    """Columns where most of the rows' filled cells are a number: a digit and no letter."""
+    out = set()
+    for k in range(len(table.columns)):
+        filled = [c.text for row in table.rows if (c := row.cells[k]) and c.text]
+        numbers = [x for x in filled if any(ch.isdigit() for ch in x) and not any(ch.isalpha() for ch in x)]
+        if 2 * len(numbers) > len(filled):
+            out.add(k)
+    return out
+
+
 def _filled(row: Row) -> int:
     """The number of distinct non-empty cells (a merged cell counts once)."""
     return len({c.index for c in row.cells if c and c.text})

@@ -4,7 +4,7 @@ import type { BlockType } from "./types";
 // 3:1 on a white page and on a panel, so an outline shows on both.
 const TEXT = "#5B7DB1"; // slate blue: titles and text
 const STRUCTURE = "#5A8A6A"; // sage: tables and figures
-const VALUE = "#A87B3C"; // muted amber: keys, values, checkboxes, and what a search hit or a field cites
+const VALUE = "#A87B3C"; // muted amber: keys, values, checkboxes, signatures, and what a search hit or a field cites
 const FURNITURE = "#71717A"; // gray: page headers and footers
 
 export const BLOCK_COLORS: Record<BlockType, string> = {
@@ -16,6 +16,7 @@ export const BLOCK_COLORS: Record<BlockType, string> = {
   Figure: STRUCTURE,
   "Key Value": VALUE,
   Checkbox: VALUE,
+  Signature: VALUE,
   Header: FURNITURE,
   Footer: FURNITURE,
 };

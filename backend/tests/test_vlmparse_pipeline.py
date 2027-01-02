@@ -1,7 +1,8 @@
-"""parse_document in vision mode (M4 Part B, phase B2): the parse contract on the recorded generated
+"""parse_document in agentic mode (M4 Part B, phase B2): the parse contract on the recorded generated
 pages, for both models, and the fallback to today's parser for pages the model did not read. The model answers from
 the recorded replies (tests/fixtures/vlm_recorded); a page without a recording fails, as an unreadable one would."""
 
+import json
 import math
 import re
 import time
@@ -115,7 +116,7 @@ def test_the_response_says_which_pages_the_model_read(vlm, model, stem):
         else:
             assert info.model is None
     assert (processing.page_count, processing.budget_s) == (n, settings.max_timeout_s)
-    assert processing.timeout_stage is None and processing.server_wait_s == 0 and processing.mode == "vision"
+    assert processing.timeout_stage is None and processing.server_wait_s == 0 and processing.mode == "agentic"
 
     assert [p.page for p in response.pages] == list(range(1, n + 1))
     normalized = pdfium.PdfDocument(str(workdir / "normalized.pdf"))
@@ -201,6 +202,24 @@ def test_a_page_the_model_read_keeps_the_text_layers_characters(vlm):
 
 
 # --- the default parser is untouched -------------------------------------------------------------------------------
+
+
+def test_a_heading_the_model_called_text_is_found_in_the_pdfs_type(vlm, tmp_path):
+    class NoHeadings(RecordedClient):
+        def read_page(self, png, size, *, page=0, timeout_s=None):
+            reply = super().read_page(png, size, page=page)
+            return {**reply, "raw": json.dumps([
+                {**r, "category": "text", "content": r["content"].lstrip("# ")} if r["category"].endswith("title") else r
+                for r in json.loads(reply["raw"])
+            ])}
+
+    def headings(response):
+        return {b.content for b in blocks_of(response) if b.type in ("Title", "Section Header")}
+
+    stem = "bank_statement_s3"
+    whole = headings(vlm("ovisocr3", stem)[0])
+    assert whole
+    assert headings(parse_vlm(stem, tmp_path, NoHeadings("ovisocr3", stem))) >= whole
 
 
 def test_the_default_mode_never_reaches_the_vlm_code(docling):

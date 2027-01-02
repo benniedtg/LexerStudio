@@ -44,7 +44,7 @@ def parse_document(
     on_progress gets each stage as it starts, with the work left (eta.py). With a pool, its processes convert the
     chunks (engine.convert) and check their tables (sideways.py), and read every page's orientation and a scan's
     skew first (ingest.prepare); otherwise this process does.
-    mode: "standard" (this pipeline), "fast" (rules over the PDF's own characters: fastmode/parser.py) or "vision" (a
+    mode: "standard" (this pipeline), "fast" (rules over the PDF's own characters: fastmode/parser.py) or "agentic" (a
     document VLM reads the pages: vlmparse/pipeline.py).
     """
     if mode == "fast":
@@ -53,7 +53,7 @@ def parse_document(
         return FastParser(workdir, document_id=document_id, job_id=job_id).parse(
             data, content_type, deadline_for=deadline_for, on_progress=on_progress
         )
-    if mode == "vision":
+    if mode == "agentic":
         from lexer_studio.vlmparse.pipeline import parse_document_vlm
 
         return parse_document_vlm(

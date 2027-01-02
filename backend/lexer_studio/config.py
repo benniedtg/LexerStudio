@@ -103,9 +103,9 @@ class Settings(BaseSettings):
     table_threads: int = 2
     render_scale: float = 2.0
 
-    # The document VLM that reads the pages of a document parsed in vision mode (schema.ParseConfig; lexer_studio/vlmparse),
-    # on our own model server. A page it cannot read is parsed by Docling. vlm_parser_model: "ovisocr3" (vision mode;
-    # "paddleocr-vl" stays for evals). Vision needs vlm_parser_url. The server is unavailable when it does not answer
+    # The document VLM that reads the pages of a document parsed in agentic mode (schema.ParseConfig; lexer_studio/vlmparse),
+    # on our own model server. A page it cannot read is parsed by Docling. vlm_parser_model: "ovisocr3" (agentic mode;
+    # "paddleocr-vl" stays for evals). Agentic mode needs vlm_parser_url. The server is unavailable when it does not answer
     # within vlm_parser_wait_s of the first refusal.
     vlm_parser_model: Literal["ovisocr3", "paddleocr-vl"] = "ovisocr3"
     vlm_parser_url: str = ""

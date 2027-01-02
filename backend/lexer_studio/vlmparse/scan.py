@@ -42,5 +42,12 @@ def scan_words(png: bytes) -> list[Word]:
         result = _reader()(pixels, use_det=True, use_cls=False, use_rec=True, return_word_box=True)
     if result is None or result.boxes is None:
         return []
-    items = [(text, _box(points, width, height)) for line in result.word_results or () for text, _, points in line]
+    items = []
+    for line, corners in zip(result.word_results or (), result.boxes):
+        around = _box(corners, width, height)
+        for text, _, points in line:
+            box = _box(points, width, height)
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            inside = around[0] <= x <= around[2] and around[1] <= y <= around[3]
+            items.append((text, box if inside else around))  # it can place a scrawl's letters past their own line
     return spotted_words(items)

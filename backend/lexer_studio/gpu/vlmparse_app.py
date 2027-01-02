@@ -1,5 +1,5 @@
-"""The document VLMs of M4 Part B (docs/m4-plan.md), each in its own container on its own GPU. Vision parsing sends
-pages to `ovisocr3` (docs/deploy.md, "Vision parsing"); `paddleocr-vl` stays for measurements. Nothing here is imported
+"""The document VLMs of M4 Part B (docs/m4-plan.md), each in its own container on its own GPU. Agentic parsing sends
+pages to `ovisocr3` (docs/deploy.md, "Agentic parsing"); `paddleocr-vl` stays for measurements. Nothing here is imported
 by the parse path. Without LEXER_STUDIO_VLMPARSE_APP this deploys the dev app, lexer-studio-vlmparse-dev; production is
 lexer-studio-vlmparse.
 

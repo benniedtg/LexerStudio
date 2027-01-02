@@ -187,7 +187,7 @@ class VlmClient:
 
 
 def from_settings() -> VlmClient:
-    """The client for parse mode "vision". ModelServerUnavailable when no server URL is set."""
+    """The client for parse mode "agentic". ModelServerUnavailable when no server URL is set."""
     if not settings.vlm_parser_url:
         raise ModelServerUnavailable("no vlm_parser_url is set")
     return VlmClient(

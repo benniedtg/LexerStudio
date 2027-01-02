@@ -12,6 +12,7 @@ from sqlalchemy import Numeric, case, func
 from lexer_studio.db import Document
 from lexer_studio.notebooks.errors import NotebookError
 from lexer_studio.notebooks.tags import FileTags
+from lexer_studio.schema import RENAMED_MODES
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,8 @@ class Filter:
         if kind == "boolean" and op not in ("eq", "ne", "in", "nin"):
             raise bad("a boolean works with eq, ne, in and nin only.")
         typed = [cls._sql_value(kind, v) for v in values]
+        if field == "file.mode":
+            typed = [RENAMED_MODES.get(v, v) for v in typed]
         if any(v is None for v in typed):
             names = {
                 "string": "strings", "number": "numbers", "boolean": "booleans", "time": "ISO 8601 dates or datetimes"
