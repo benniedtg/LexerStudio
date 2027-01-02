@@ -61,7 +61,8 @@ def test_a_list_item_whose_bullet_the_model_leaves_out_keeps_its_spaces(bullet):
     region = Region(page=1, box=(0.1, 0.1, 0.8, 0.05), kind="text", table=None, order=0, score=None, level=None,
                     text="Partner with business subject matter experts and staff across Council")
     block = Reader(1, "m", "r", words.native_page(bullet, 1), None).block(region)
-    assert block.content == "• Partner with business subject matter experts and staff across Council"
+    assert block.type == "List Item"  # the page prints the bullet; Markdown writes its own
+    assert block.content == "Partner with business subject matter experts and staff across Council"
     assert block.confidence == "high"
 
 

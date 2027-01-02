@@ -4,7 +4,12 @@ confidence. A page with a text layer is read twice: the PDF's own characters win
 import re
 import unicodedata
 
-from lexer_studio.parse.adapter import HIGH_CONFIDENCE, compact_latex, well_formed_latex
+from lexer_studio.parse.adapter import (
+    HIGH_CONFIDENCE,
+    _has_box,
+    compact_latex,
+    well_formed_latex,
+)
 from lexer_studio.parse.vlm import AGREE_MIN
 from lexer_studio.schema import (
     BBox,
@@ -17,6 +22,7 @@ from lexer_studio.schema import (
 from lexer_studio.vlmparse import cells, tables, words
 from lexer_studio.vlmparse.agree import agreement as _agreement
 from lexer_studio.vlmparse.agree import spaced, unbroken
+from lexer_studio.vlmparse.kinds import ListText, TextKind
 from lexer_studio.vlmparse.regions import Box, Region
 from lexer_studio.vlmparse.words import NativePage, Word
 
@@ -39,7 +45,9 @@ BLOCK_TYPES: dict[str, BlockType] = {
     "chart": "Figure",
     "seal": "Figure",
     "signature": "Signature",  # lexer_studio/signatures
-}  # everything else (text, abstract, footnotes, captions, formulas, aside and vertical text, ...) is "Text"
+    "reference_content": "List Item",  # an entry of a bibliography, as Standard mode has it
+}  # everything else (abstract, footnotes, captions, formulas, aside and vertical text, ...) is "Text"; for the category
+# "text" itself, kinds.TextKind says whether it is a list item, a checkbox or a key-value
 FIGURES = frozenset({"image", "chart", "seal"})
 FORMULAS = frozenset({"display_formula", "inline_formula"})
 RANK = {"Header": 0, "Footer": 2}  # the parser puts a page's headers first and its footers last
@@ -56,6 +64,11 @@ def bbox(box: Box | tuple[float, float, float, float], page: int, corners: bool 
     left, top, third, fourth = box
     width, height = (third - left, fourth - top) if corners else (third, fourth)
     return BBox(left=round(left, 4), top=round(top, 4), width=round(width, 4), height=round(height, 4), page=page, original_page=page)
+
+
+def _corners(region: Region) -> Box:
+    left, top, width, height = region.box
+    return left, top, left + width, top + height
 
 
 def _model_signal(region: Region) -> GranularConfidence:
@@ -115,6 +128,13 @@ class Reader:
     def __init__(self, page: int, model: str, revision: str, native: NativePage | None, spotted: list[Word] | None):
         self.page, self.model, self.revision, self.native, self.spotted = page, model, revision, native, spotted or []
 
+    def split_lists(self, regions: list[Region]) -> list[Region]:
+        """The regions, with one that holds several list items as a region for each."""
+        return [part for r in regions for part in (ListText.split(r, self._words(_corners(r))) if r.kind == "text" else [r])]
+
+    def _words(self, box: Box) -> list[Word]:
+        return words.words_in(self.native, box) if self.native is not None else words.spotted_in(self.spotted, box)
+
     def block(self, region: Region) -> Block:
         kind = block_type(region)
         if kind == "Table":
@@ -148,19 +168,30 @@ class Reader:
 
     def _text(self, region: Region, kind: BlockType) -> Block:
         text = "\n".join(_lines(tables.plain_marks(region.text))) if not _IMAGE_TAG.match(region.text) else ""
+        plain, bulleted = region.kind == "text", False
+        if plain:  # the bullet is compared with nothing: the model writes "-" for whatever the page prints
+            bulleted, text = ListText.unmarked(text)
         block = self._plain(region, kind, text)
         if not text:
             return block
-        box = (region.box[0], region.box[1], region.box[0] + region.box[2], region.box[1] + region.box[3])
+        box = _corners(region)
         if self.native is not None and (pdf := words.lines_in(self.native, box)):
-            return self._against_text_layer(block, pdf, box)
-        if spotted := words.spotted_in(self.spotted, box):
-            agreement = _agreement(words.words_text(spotted), text)
+            if plain:
+                printed, pdf[0] = ListText.unmarked(pdf[0])
+                bulleted = bulleted or printed
+            self._against_text_layer(block, pdf, box)
+        elif spotted := words.spotted_in(self.spotted, box):
+            read = words.words_text(spotted)
+            agreement = _agreement(ListText.unmarked(read)[1] if plain else read, text)
             block.granular_confidence = GranularConfidence(parse_confidence=round(agreement, 3), weakest_source="text", text_source="ocr")
             block.confidence = "high" if agreement >= TEXT_AGREE else "low"
+        if plain:
+            block.type = TextKind.of(block.content, bulleted)
+        elif kind == "Section Header" and _has_box(block.content):  # a statement in bold, as in Standard mode
+            block.type, block.level = "Checkbox", None
         return block
 
-    def _against_text_layer(self, block: Block, pdf: list[str], box: Box) -> Block:
+    def _against_text_layer(self, block: Block, pdf: list[str], box: Box) -> None:
         """R3: the text layer's characters, where the model's text agrees; where it differs the model's text stays,
         low, with the text layer's reading kept in `vlm`."""
         ours = " ".join(_lines(block.content))
@@ -178,7 +209,6 @@ class Reader:
             block.vlm = _vlm_reading("text", self.model, self.revision, before, agreement)
         if agreement >= AGREE_MIN and (tight := words.chars_box(self.native, box)) is not None:
             block.bbox = bbox(tight, self.page, corners=True)
-        return block
 
     def loose_blocks(self, regions: list[Region], blocks: list[Block]) -> list[Block]:
         """Text blocks for the page's words that lie outside every region the model read: a layout model that boxes

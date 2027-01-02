@@ -58,6 +58,7 @@ def parse_page(
         printed = words_in(native, (0.0, 0.0, 1.0, 1.0)) if native is not None else words or []
         regions = SignatureDetector(png, printed, digital=native is not None).mark(regions)
     reader = Reader(page, record["model"], record.get("revision", ""), native, words)
+    regions = reader.split_lists(regions)
     blocks = [reader.block(region) for region in regions]
     blocks = order_blocks(_in_place(blocks + reader.loose_blocks(regions, blocks), len(blocks)))
     for n, block in enumerate(blocks, 1):

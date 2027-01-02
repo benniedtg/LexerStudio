@@ -75,7 +75,7 @@ def test_every_category_has_a_block_type():
     expected = {
         "doc_title": "Title", "paragraph_title": "Section Header", "header": "Header", "header_image": "Header",
         "footer": "Footer", "footer_image": "Footer", "number": "Footer", "table": "Table", "image": "Figure",
-        "chart": "Figure", "seal": "Figure",
+        "chart": "Figure", "seal": "Figure", "reference_content": "List Item",
     }
     for kind in CATEGORIES:
         block = Reader(1, "m", "r", None, None).block(regions_of(kind, "<img src='a.jpg' />" if "image" in kind else "text"))
