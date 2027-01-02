@@ -38,6 +38,9 @@ Get structured page content for search, analysis, or review.
   JSON blocks with page locations.
 - **Tables, figures, and formulas.** Keep rows, columns, merged cells, and headers in Markdown or HTML tables.
   Read display equations as LaTeX and optionally generate figure summaries.
+- **Tables as a spreadsheet.** A result with a table gets a Spreadsheet tab and an Excel download: one sheet per table, and a
+  table that goes on over several pages as one sheet. Standard and Agentic only. Extract's values download as Excel too
+  ([`docs/spreadsheet-plan.md`](docs/spreadsheet-plan.md)).
 - **Signatures, in Agentic mode.** A handwritten signature becomes a block of its own, `[Signature: Ann Lee]`, with the
   name printed under or beside it. It says that a page is signed and by whom, not that the signature is genuine.
 - **PDFs and scanned images.** Apply OCR, straighten rotated pages, and split two-page spreads. Accepts PDF, PNG,
@@ -630,6 +633,7 @@ backend/lexer_studio/
   notebooks/    notebooks: files, tags and filters, search, chat, removal
   split/        finding the documents inside one PDF: page questions, whole-file outline, scores, the split job
   history/      what was run in each feature, and the pages parsed and extracted
+  sheets/       a result's tables and an extraction's values as spreadsheets and Excel files
   gpu/          Modal apps (parse service, model server, vision parser, Split's model server), clients and the supervisor
 backend/tools/  benchmarks and eval harnesses (eval_search, eval_ask, eval_extract, eval_split, table_bench, label_bench, bench)
 backend/tests/  pytest suite with generated PDF fixtures and golden sets

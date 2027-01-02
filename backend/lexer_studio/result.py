@@ -29,6 +29,7 @@ class ResultJob(BaseModel):
     created_at: datetime
     updated_at: datetime  # when it last changed: finished, else started, else created
     error_message: str | None
+    has_table: bool | None  # whether the result has a table to show as a spreadsheet; null until there is a result
     user_metadata: dict | None  # as given with the upload
 
 
@@ -95,11 +96,11 @@ class JobResult(BaseModel):
     items: ItemsPages | None
 
 
-def result_job(job: Job, doc: Document) -> ResultJob:
+def result_job(job: Job, doc: Document, has_table: bool | None) -> ResultJob:
     return ResultJob(
         id=job.id, status=job.status, project_id=job.org_id, name=doc.filename, mode=job.mode,
         created_at=job.created_at, updated_at=job.finished_at or job.started_at or job.created_at,
-        error_message=job.error_message, user_metadata=doc.user_metadata,
+        error_message=job.error_message, has_table=has_table, user_metadata=doc.user_metadata,
     )
 
 

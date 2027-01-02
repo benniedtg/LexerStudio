@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
+import { saveExcel } from "@/lib/api";
 import type { ExtractEvidence, ExtractField, ExtractionOut, ListRecord } from "@/lib/types";
 
 type Json = Record<string, unknown>;
@@ -229,6 +230,7 @@ export function ResultsView({
   const [chosen, setChosen] = useState(() => defaultThreshold(Object.values(out.fields ?? {})));
   const threshold = showConfidence ? chosen : null;
   const [barOpen, setBarOpen] = useState(true); // the confidence slider and its summary
+  const [excelError, setExcelError] = useState<string | null>(null);
   /** Fields scored below the slider's threshold, and fields flagged whatever it is: not verified, failed or inferred. */
   const counts = useMemo(() => {
     const all = Object.values(out.fields ?? {});
@@ -356,16 +358,30 @@ export function ResultsView({
         ) : (
           <span />
         )}
-        {groups.length > 0 && (
+        <span className="flex gap-1">
+          {groups.length > 0 && (
+            <button
+              type="button"
+              onClick={() => (allShut ? setCollapsed(new Set()) : collapse(groups))}
+              className="rounded-md px-1.5 py-0.5 font-medium hover:bg-shade hover:text-ink"
+            >
+              {allShut ? "Expand all" : "Collapse all"}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => (allShut ? setCollapsed(new Set()) : collapse(groups))}
+            title="Download the verified values: a sheet of the fields, and one per list"
+            onClick={() => {
+              setExcelError(null);
+              saveExcel("extractions", out.extraction_id).catch((e) => setExcelError(e instanceof Error ? e.message : String(e)));
+            }}
             className="rounded-md px-1.5 py-0.5 font-medium hover:bg-shade hover:text-ink"
           >
-            {allShut ? "Expand all" : "Collapse all"}
+            Excel
           </button>
-        )}
+        </span>
       </div>
+      {excelError && <p role="alert" className="border-b border-edge px-3 py-1.5 text-xs text-red-300">The download failed: {excelError}</p>}
       {showConfidence && barOpen && (
         <div id="extract-confidence" className="space-y-1.5 border-b border-edge px-3 pb-2.5 pt-1 text-xs">
           <input
