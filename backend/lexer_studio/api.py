@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -26,7 +26,7 @@ from lexer_studio.db import (
     ChunkSet, Deletion, Document, Extraction, Job, Notebook, ParseResult, Process, ProcessItem, SessionLocal, Split,
     get_session, init_db, new_id,
 )
-from lexer_studio.errors import ErrorCode
+from lexer_studio.errors import ErrorCode, ProcessingError
 from lexer_studio.extract.job import enqueue_extraction, extraction_identity, extraction_settings
 from lexer_studio.extract.schema import (
     ArrayNode,
@@ -63,9 +63,11 @@ from lexer_studio.schema import (
     ExtractionSummary, ExtractOut, JobOut, ModelServerOut, ParseConfig, ParseIn, ParseResponse, RetrievalConfig, SchemaFieldOut,
     SchemaIssueOut, SchemaSizeOut, SearchIn, SearchOut, UploadOut, ValidateSchemaOut,
 )
+from lexer_studio.sheets.batch import BatchBook, TooManyCells
 from lexer_studio.sheets.book import SheetBook, Spreadsheet
 from lexer_studio.sheets.excel import ExcelFile
 from lexer_studio.sheets.extraction import ExtractionBook
+from lexer_studio.sheets.source import SheetFile
 from lexer_studio.split.errors import SplitError
 from lexer_studio.split.move import Move
 from lexer_studio.split.request import SplitRequest
@@ -217,7 +219,9 @@ async def upload_document(
         raise ApiError(422, "invalid_request", f"parsing: {e.errors()[0]['msg']}") from None
     _require_agentic_available(parse_config)
     metadata = _user_metadata(user_metadata) if user_metadata is not None else None
-    data, content_type = await _read_upload(file)
+    data, content_type = await _read_upload(file, spreadsheets=True)
+    if parse:
+        _refuse_fast_sheet(content_type, parse_config)
 
     if idempotency_key is not None and (parse or config.enabled):
         raise ApiError(422, "invalid_request", "An upload key requires parse=false and retrieval disabled.")
@@ -246,7 +250,7 @@ def _user_metadata(raw: str) -> dict:
     return value
 
 
-async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
+async def _read_upload(file: UploadFile, *, spreadsheets: bool) -> tuple[bytes, str]:
     """The upload's bytes and content type, within the size limit and a supported type."""
     limit = settings.max_upload_mb * 1024 * 1024
     data = await file.read(limit + 1)
@@ -254,8 +258,26 @@ async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, f"Files are limited to {settings.max_upload_mb} MB.")
     content_type = sniff(data[:2048])
     if content_type not in SUPPORTED_TYPES:
-        raise ApiError(415, ErrorCode.UNSUPPORTED_TYPE, "Supported types are PDF, PNG, JPEG and TIFF.")
+        try:
+            content_type = await run_in_threadpool(SheetFile.type_of, data, file.filename or "")
+        except ProcessingError as e:
+            raise ApiError(415, e.code, e.message) from None
+        if content_type is None:
+            names = "PDF, PNG, JPEG, TIFF, Excel (.xlsx, .xlsm) and CSV" if spreadsheets else "PDF, PNG, JPEG and TIFF"
+            raise ApiError(415, ErrorCode.UNSUPPORTED_TYPE, f"Supported types are {names}.")
+        if not spreadsheets:
+            raise ApiError(415, ErrorCode.UNSUPPORTED_TYPE, "Notebooks can't read spreadsheets. Use Parse or Extract.")
     return data, content_type
+
+
+def _parsing_key(parsing: ParseConfig) -> dict:
+    """The parse settings in a submission's fingerprint. Switches that are off are left out: they came after the mode."""
+    return {"mode": parsing.mode, **parsing.model_dump(include={"spreadsheet"}, exclude_defaults=True)}
+
+
+def _refuse_fast_sheet(content_type: str, parsing: ParseConfig) -> None:
+    if parsing.mode == "fast" and content_type in SheetFile.TYPES:
+        raise ApiError(422, ErrorCode.UNSUPPORTED_TYPE, SheetFile.NOT_FAST)
 
 
 def _store_document(
@@ -271,7 +293,7 @@ def _store_document(
         processes.lock_submission(session, "upload", org_id, upload_key)
         upload_fingerprint = processes.fingerprint([
             sha256, filename, config.model_dump(), enhancement.model_dump(),
-            *([parse_config.model_dump()] if parse_config.mode != "standard" else []),  # a key without a mode is what it was
+            *([_parsing_key(parse_config)] if parse_config != ParseConfig() else []),  # a key without a mode is what it was
             *([{"user_metadata": user_metadata}] if user_metadata is not None else []),
         ])
         existing = session.scalar(select(Document).where(Document.org_id == org_id, Document.upload_key == upload_key))
@@ -287,7 +309,8 @@ def _store_document(
         sha256=sha256, retrieval=config.model_dump(), enhance=enhancement.model_dump(),
         parsing=parse_config.model_dump(), upload_key=upload_key, upload_fingerprint=upload_fingerprint,
         retention_hours=None if notebook is not None else settings.document_retention_hours or None,
-        page_count=page_count(data, content_type),  # for the estimate until parsed; the worker sets the final count
+        # For the estimate until parsed; the worker sets the final count.
+        page_count=(SheetFile.sheet_count if content_type in SheetFile.TYPES else page_count)(data, content_type),
         # A notebook file's title until the index job writes the result's: filters and listings agree before indexing.
         title=indexing.filename_title(filename) if notebook is not None else None,
         notebook_id=notebook.id if notebook is not None else None, notebook_path=notebook_path,
@@ -332,6 +355,7 @@ def start_parse(
     if doc.notebook_id is not None and any(v is not None for v in (body.retrieval, body.enhance, body.parsing)):
         raise ApiError(409, "notebook_file", "The settings of a notebook file follow its notebook.")
     _require_agentic_available(body.parsing)
+    _refuse_fast_sheet(doc.content_type, body.parsing or ParseConfig.model_validate(doc.parsing))
     job = enqueue_parse(session, doc, retrieval=body.retrieval, enhance=body.enhance, parsing=body.parsing)
     session.commit()
     if RetrievalConfig.model_validate(doc.retrieval).enabled and model_server.managed():
@@ -1199,7 +1223,7 @@ def _create_process(session: Session, org_id: str, key: str | None, body: dict) 
     instructions = _read_instructions(body)
 
     signature = processes.fingerprint(
-        [kind, document_ids, enhance, body.get("schema"), instructions, *([parsing.model_dump()] if parsing else []),
+        [kind, document_ids, enhance, body.get("schema"), instructions, *([_parsing_key(parsing)] if parsing else []),
          *([retrieval.model_dump()] if retrieval else [])]
     )
     existing = processes.find_submission(session, org_id, key, signature)
@@ -1250,31 +1274,53 @@ def export_process(process_id: str, org_id: str = Depends(require_org), session:
     def stream():
         head = json.dumps({"id": process.id, "kind": process.kind})
         yield head[:-1] + ',"items":['
-        position = 0
-        while True:
-            with SessionLocal() as page_session:
-                page = page_session.execute(
-                    processes.items_query(process).where(ProcessItem.position >= position).limit(50)
-                ).all()
-            if not page:
-                break
-            for row in page:
-                summary = processes.item_summary(*row)
-                try:
-                    with SessionLocal() as read_session:
-                        summary["result"] = _export_process_item(read_session, org_id, process.kind, summary)
-                except Exception as e:  # noqa: BLE001 (raising now would truncate the JSON; the message can hold text)
-                    log.error("export %s item %s unreadable: %s", process.id, summary["id"], type(e).__name__)
-                    summary["result"] = None
-                    summary["error"] = {"code": ErrorCode.INTERNAL, "message": "The result could not be read."}
-                yield ("," if position else "") + json.dumps(summary, ensure_ascii=False)
-                position = row[0].position + 1
+        for n, item in enumerate(_exported_items(org_id, process)):
+            yield ("," if n else "") + json.dumps(item, ensure_ascii=False)
         yield "]}"
 
     return StreamingResponse(
         stream(), media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{process.id}.json"'},
     )
+
+
+@app.get("/v1/processes/{process_id}/spreadsheet.xlsx")
+def get_process_excel(process_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)):
+    """An Extract batch as one Excel file: a row per document with its fields, and a sheet per list with the items of all
+    documents."""
+    process = processes.get_process(session, org_id, process_id)
+    if process.kind != "extract":
+        raise ApiError(422, "invalid_request", "Only an Extract batch can be downloaded as an Excel file.")
+    book = BatchBook()
+    try:
+        for item in _exported_items(org_id, process):
+            book.add(item)
+    except TooManyCells as e:
+        raise ApiError(422, "too_many_cells", str(e)) from None
+    return _excel(book.file(), process.id)
+
+
+def _exported_items(org_id: str, process: Process) -> Iterator[dict]:
+    """The batch's documents in order, each with its `result`."""
+    position = 0
+    while True:
+        with SessionLocal() as page_session:
+            page = page_session.execute(
+                processes.items_query(process).where(ProcessItem.position >= position).limit(50)
+            ).all()
+        if not page:
+            return
+        for row in page:
+            summary = processes.item_summary(*row)
+            try:
+                with SessionLocal() as read_session:
+                    summary["result"] = _export_process_item(read_session, org_id, process.kind, summary)
+            except Exception as e:  # noqa: BLE001 (raising now would truncate the JSON; the message can hold text)
+                log.error("export %s item %s unreadable: %s", process.id, summary["id"], type(e).__name__)
+                summary["result"] = None
+                summary["error"] = {"code": ErrorCode.INTERNAL, "message": "The result could not be read."}
+            yield summary
+            position = row[0].position + 1
 
 
 def _export_process_item(session: Session, org_id: str, kind: str, item: dict) -> dict | None:
@@ -1450,7 +1496,7 @@ async def add_notebook_file(
         tag_values = FileTags.valid(json.loads(tags)) if tags else None
     except ValueError:
         raise NotebookError(400, "invalid_tags", "tags must be a JSON object.") from None
-    data, content_type = await _read_upload(file)
+    data, content_type = await _read_upload(file, spreadsheets=False)
     created, body = await run_in_threadpool(
         _add_notebook_file, session, caller, notebook_id, path, tag_values, data, content_type, file.filename or "upload"
     )
