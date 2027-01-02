@@ -29,7 +29,7 @@ has them as plain lines, which another viewer may run together.
 | Columns | `layout.py` | an empty gutter with running text on both sides. A table's columns are not cut: their cells do not fill the width |
 | Side-by-side boxes | `layout.py` | two boxes whose lines do not pair up into rows are read one after the other |
 | Lines and rows | `piece.py` | pieces that overlap by height; two or more on a line make a table row |
-| Paragraphs, headings, lists | `blocks.py` | line spacing, text size, bold, numbering, bullets, and the PDF's bookmarks. A numbered line ("5. Annual Quota.") is a heading when a section before or after it has a title in the same style, with text between them; otherwise it is a list item. A clause in capitals that runs over its line is a paragraph. A single line with gaps under two line heights is justified text, not a table row |
+| Paragraphs, headings, lists | `blocks.py` | line spacing, text size, bold, numbering, bullets, and the PDF's bookmarks. A numbered line ("5. Annual Quota.") is a heading when a section before or after it has a title in the same style, with text between them; otherwise it is a list item. A line that starts with a bullet is a list item in bold too. Word's own bullets come out of a PDF as private characters (`U+F0B7` and four more) or, on the second level, as the letter "o" set apart from its text. A clause in capitals that runs over its line is a paragraph. A single line with gaps under two line heights is justified text, not a table row |
 | Spatial text | `grid.py` | position divided by the usual character width; pieces that share a left or right edge share a text column |
 
 `parser.py` runs the steps. The shared-edge grid and the table guard on columns are ideas from

@@ -8,6 +8,7 @@ import pypdfium2 as pdfium
 import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics, ttfonts
 from reportlab.pdfgen.canvas import Canvas
 
 from lexer_studio.errors import ErrorCode, ProcessingError
@@ -485,3 +486,69 @@ def test_files_that_do_not_open(name, code, tmp_path):
     with pytest.raises(ProcessingError) as error:
         FastParser(tmp_path, document_id="d", job_id="j").parse((OUT / name).read_bytes(), ingest.PDF)
     assert error.value.code == code
+
+
+@pytest.mark.parametrize("mark", ["\uf0b7", "\uf0a7", "\uf0d8", "\uf0fc", "\uf076"])
+def test_words_own_bullets_start_list_items(monkeypatch, mark):
+    """Word prints a bullet from a symbol font, so the PDF says a private character where another program's says "•".
+    Its second-level bullet is the letter "o"."""
+    to_unicode = ttfonts.makeToUnicodeCMap
+    monkeypatch.setattr(ttfonts, "makeToUnicodeCMap", lambda name, subset: to_unicode(
+        name, [ord(mark) if code == ord("•") else code for code in subset]))
+    pdfmetrics.registerFont(ttfonts.TTFont("Vera", "Vera.ttf"))
+
+    def paint(canvas):
+        canvas.setFont("Vera", 11)
+        for k, (left, bullet, text) in enumerate([
+            (72, "", "In my current role I have done the following:"),
+            (90, "•", "Led a team of six that moved the order system to a new"),
+            (90, "", "platform"),
+            (90, "•", "Python, SQL and Excel"),
+            (126, "o", "Wrote the queries and the checks"),
+            (126, "o", "Presented the results each Monday"),
+        ]):
+            canvas.drawString(left, 700 - 14 * k, bullet)
+            canvas.drawString(left + 18 if left > 72 else left, 700 - 14 * k, text)
+
+    _, blocks, _ = _read(_draw(paint))
+    assert [(b.type, b.content) for b in blocks] == [
+        ("Text", "In my current role I have done the following:"),
+        ("List Item", "Led a team of six that moved the order system to a new platform"),
+        ("List Item", "Python, SQL and Excel"),
+        ("List Item", "Wrote the queries and the checks"),
+        ("List Item", "Presented the results each Monday"),
+    ]
+
+
+def test_a_bold_bullet_is_a_list_item_and_not_a_heading():
+    lines = [
+        ("Helvetica", 72, "I have worked with the people below for the whole of the last three years in two offices, and"),
+        ("Helvetica", 72, "each of them has agreed to be asked about my work there."),
+        ("Helvetica-Bold", 72, "Skills"),
+        ("Helvetica-Bold", 90, "• Forecasting"),
+        ("Helvetica-Bold", 90, "• Power BI, with reports for"),
+        ("Helvetica-Bold", 98, "forty branches"),
+        ("Helvetica-Bold", 72, "Education"),
+        ("Helvetica", 72, "Bachelor of Commerce, 2020"),
+    ]
+
+    def paint(canvas):
+        for k, (font, left, text) in enumerate(lines):
+            canvas.setFont(font, 11)
+            canvas.drawString(left, 700 - 14 * k, text)
+
+    _, blocks, _ = _read(_draw(paint))
+    assert _contents(blocks, "Title", "Section Header") == ["Skills", "Education"]
+    assert _contents(blocks, "List Item") == ["Forecasting", "Power BI, with reports for forty branches"]
+
+
+def test_a_letter_o_in_the_text_is_no_bullet():
+    def paint(canvas):
+        canvas.drawString(72, 700, "O relatório descreve o trabalho feito durante todo")
+        canvas.drawString(72, 686, "o ano de 2026 em três cidades.")
+        canvas.drawString(72, 600, "o")
+
+    _, blocks, _ = _read(_draw(paint))
+    assert [(b.type, b.content) for b in blocks] == [
+        ("Text", "O relatório descreve o trabalho feito durante todo o ano de 2026 em três cidades."), ("Text", "o"),
+    ]

@@ -202,7 +202,10 @@ class Blocks:
         before, size = paragraph[-1], line.main.size
         if line.bullet or self._is_cells(line) or self._is_cells(before):
             return False
-        if self.headings.is_heading(line) != self.headings.is_heading(paragraph[0]) and not self._wraps(before, line):
+        heading, first = self.headings.is_heading(line), paragraph[0]
+        # After a bullet in bold, a bold line that does not stand under its text is the next heading.
+        outside = heading and first.is_bulleted and line.box[0] - first.box[0] < 0.5 * size
+        if (outside or heading != self.headings.is_heading(first)) and not self._wraps(before, line):
             return False
         left, top, right, _ = line.box
         previous_left, _, previous_right, bottom = before.box
@@ -233,11 +236,11 @@ class Blocks:
         if content.strip():
             self._paragraphs.append((len(self.found), lines))
         heading = self.headings.is_heading(lines[0]) and not self.headings.is_paragraph(lines[0], content)
-        if heading or self._is_bookmarked(page, content):
+        if (heading and not lines[0].is_bulleted) or self._is_bookmarked(page, content):
             self._add(page, text, "Section Header", content, lines)
         elif bullet:
             # A bullet is only a mark (Markdown writes its own); a number or letter is what the text is cited by.
-            self._add(page, text, "List Item", content if bullet[-1] in ")." else content[len(bullet):].strip(), lines)
+            self._add(page, text, "List Item", content[len(bullet):].strip() if lines[0].is_bulleted else content, lines)
         else:
             self._add(page, text, "Text", content, lines)
 

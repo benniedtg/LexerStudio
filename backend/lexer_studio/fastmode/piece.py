@@ -38,14 +38,19 @@ class Line:
     pieces: list[Piece]
     bullet: str = field(init=False, default="")  # the list marker the line starts with, "" for none
 
-    BULLET = re.compile(r"[•●○▪■□◦‣∙·–—*➢✓-](?=\s|$)")
+    # The last five symbols are the private characters Word's own bullets have in a PDF (Symbol and Wingdings).
+    BULLET = re.compile(r"[•●○▪■□◦‣∙·–—*➢✓\uf0b7\uf0a7\uf0d8\uf0fc\uf076-](?=\s|$)")
     NUMBER = re.compile(r"(?:\(?(?:\d{1,3}|[a-z]{1,2}|[ivx]{1,5})\)|\([A-Z]{1,2}\)|\d{1,3}\.)(?=\s|$)")
     # "2.1", "S7.2", "A", "IV."
     LABEL = re.compile(r"(?:[A-Z]?\d{1,3}(?:\.\d{1,3})*\.?|[A-Z](?:\.\d{1,3})*\.?|[IVX]{1,5}\.)$")
 
     def __post_init__(self):
-        found = self.BULLET.match(self.pieces[0].text) or self.NUMBER.match(self.pieces[0].text)
-        self.bullet = found[0] if found else ""
+        first = self.pieces[0].text
+        found = self.BULLET.match(first) or self.NUMBER.match(first)
+        if found:
+            self.bullet = found[0]
+        elif first == "o" and len(self.pieces) > 1:  # Word's second-level bullet: the letter, set apart from its text
+            self.bullet = first
 
     @classmethod
     def group(cls, pieces: list[Piece]) -> "list[Line]":
@@ -86,6 +91,11 @@ class Line:
     @cached_property
     def text(self) -> str:
         return " ".join(p.text for p in self.pieces)
+
+    @property
+    def is_bulleted(self) -> bool:
+        """Whether its list marker is a symbol, and not a number or a letter in order."""
+        return bool(self.bullet) and self.bullet[-1] not in ")."
 
     @cached_property
     def is_row(self) -> bool:
