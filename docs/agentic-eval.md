@@ -70,6 +70,36 @@ two.
 
 The app says that a page is signed and whose name is printed there. It does not check that a signature is genuine.
 
+## List items, checkboxes and key-values
+
+Added 2027-01-02. OvisOCR3 has 24 categories and none of these three, so Agentic mode gave them as Text. The type now
+comes from the text of a region the model calls "text" (`lexer_studio/vlmparse/kinds.py`): a bullet, number or letter
+at its start, a checkbox in it, or a label and its value on every line. An entry of a bibliography is a list item, as in
+Standard mode. A region of several items becomes a block for each. The bullet itself is left out, as Markdown writes its
+own, and the private characters of Word's bullets are known.
+
+| Printed bullets typed List Item (423, 26 documents) | |
+|---|---:|
+| Standard | 406 |
+| Agentic before | 0 |
+| Agentic now | 389 |
+
+- A bullet here is a symbol in the PDF's text layer, so 8 of the 423 are symbols inside a sentence and no list item.
+- **How.** These documents' raw replies were not kept: the rule was applied to the text of their saved parses. The
+  counts below are a full replay of saved replies.
+- **Still missed:** 20 bullets in the framed boxes of one Act, which the model writes as a table of one column.
+  Elsewhere such tables are receipts and address boxes, so they stay tables.
+- **Wrong:** a footnote that starts with "*" and that the model calls text is a list item.
+
+| Blocks on the 393 replayed pages | Before | Now |
+|---|---:|---:|
+| Text | 2,658 | 1,947 |
+| List Item | 0 | 490 |
+| Checkbox | 0 | 116 |
+| Key Value | 0 | 105 |
+
+All other types, the number of blocks and every letter and digit are unchanged. No resume or cover letter is in any set.
+
 ## Known gaps against Standard
 
 - **Author lists in papers:** 52% of the values found against 66%.

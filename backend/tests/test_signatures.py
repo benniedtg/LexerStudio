@@ -207,4 +207,4 @@ def test_a_page_read_with_its_image_has_signature_blocks(monkeypatch):
     printed = [*row("By:", 0.11, left=0.1), *row("Ann Lee", 0.147, left=0.1, line=1)]
     with_image = parse_page(record, page=1, scan_words=printed, png=png.getvalue()).blocks
     assert [(b.id, b.type, b.content) for b in with_image][0] == ("p1-b1", "Signature", "By: [Signature: Ann Lee]")
-    assert [b.type for b in parse_page(record, page=1, scan_words=printed).blocks] == ["Text", "Text"]
+    assert [b.type for b in parse_page(record, page=1, scan_words=printed).blocks] == ["Key Value", "Text"]

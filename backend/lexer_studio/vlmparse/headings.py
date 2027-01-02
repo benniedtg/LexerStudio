@@ -9,6 +9,7 @@ from docling.utils.locks import pypdfium2_lock
 
 from lexer_studio.fastmode.blocks import Blocks
 from lexer_studio.fastmode.parser import FastParser
+from lexer_studio.fastmode.piece import Line
 from lexer_studio.schema import Block
 from lexer_studio.vlmparse.regions import heading_marks
 
@@ -31,8 +32,15 @@ class PrintedHeadings:
         """One page's blocks, with the headings among its text blocks made headings."""
         out: list[Block] = []
         for block in blocks:
-            out += self._split(block) if block.type == "Text" else [block]
+            out += self._split(block) if self._may_be_heading(block) else [block]
         return out
+
+    @staticmethod
+    def _may_be_heading(block: Block) -> bool:
+        """What the model called text. A numbered line can be a section's title ("5. Annual Quota."), a bulleted one
+        is an item."""
+        numbered = block.type == "List Item" and Line.NUMBER.match(block.content) is not None
+        return numbered or block.type in ("Text", "Key Value")
 
     def _split(self, block: Block) -> list[Block]:
         text = heading_marks(block.content)[1]
