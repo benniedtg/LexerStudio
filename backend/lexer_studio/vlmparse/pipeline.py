@@ -9,6 +9,7 @@ instead (R6, docs/m4-plan.md), within the same job deadline.
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,12 @@ if TYPE_CHECKING:
     from lexer_studio.parse.pool import ChunkPool
 
 log = logging.getLogger(__name__)
+
+# A scan's reading with a smaller share of the OCR's words than this went wrong (of 310 scans, good ones hold 0.4 or
+# more, invented ones 0.1); fewer words than MIN_TERMS can't tell.
+MISREAD = 0.3
+MIN_TERMS = 10
+_TAG = re.compile(r"<[^>]+>")
 
 
 def parse_document_vlm(
@@ -136,18 +143,43 @@ def parse_document_vlm(
         pdf.close()
 
 
+def _held(record: dict, scanned: list[words.Word] | None) -> float:
+    """The share of a scan's printed words, as the OCR reads them, that the model's reply holds: 1 without enough of
+    them to tell, for a page with a text layer, or for a model that doesn't read the page in one reply."""
+    seen = _terms(" ".join(word.text for word in scanned or ()))
+    if record.get("raw") is None or len(seen) < MIN_TERMS:
+        return 1.0
+    return len(seen & _terms(_TAG.sub(" ", record["raw"]))) / len(seen)
+
+
+def _terms(text: str) -> set[str]:
+    return set(re.findall(r"[^\W_]{3,}", re.sub(r"(?<=\d)[.,](?=\d)", "", text).casefold()))
+
+
 def read_page(client, reading: pdfium.PdfDocument, number: int, deadline: Deadline) -> response.ModelPage:
     """Page `number` read by the model: its blocks, placed against the page's text layer, or for a scan, against the
-    OCR's words. Raises whatever the client raises, and PageFailed for a reply that cannot be used."""
+    OCR's words. A page that the model gets lost in (the reply can't be used, or holds few of the words that the OCR
+    sees) is read once more from a picture of half the size, which mostly goes well. Raises whatever the client raises,
+    and PageFailed when neither reply can be used."""
     png, width, height = image.render_png(reading, number)
     began = time.monotonic()
-    record = client.read_page(
-        png, (width, height), page=number, timeout_s=min(settings.vlm_parser_page_timeout_s, deadline.remaining())
-    )
+
+    def read(png: bytes, width: int, height: int) -> dict:
+        return client.read_page(
+            png, (width, height), page=number, timeout_s=min(settings.vlm_parser_page_timeout_s, deadline.remaining())
+        )
+
+    record = read(png, width, height)
     native = words.native_page(reading, number)
-    parsed = page.parse_page(
-        record, page=number, native=native, scan_words=scan.scan_words(png) if native is None else None, png=png,
-    )
+    scanned = scan.scan_words(png) if native is None else None
+    parsed = page.parse_page(record, page=number, native=native, scan_words=scanned, png=png)
+    lost = parsed.failed is not None and record.get("finish_reason") != "length"  # a full page doesn't fit at any size
+    if lost or _held(record, scanned) < MISREAD:
+        again = read(*image.halve_png(png))
+        second = page.parse_page(again, page=number, native=native, scan_words=scanned, png=png)
+        if second.failed is None and (parsed.failed is not None or _held(again, scanned) > _held(record, scanned)):
+            log.info("Page %d: the model got lost in it; read again at half the size", number)
+            record, parsed = again, second
     if parsed.failed is not None:
         raise PageFailed(parsed.failed)
     return response.ModelPage(

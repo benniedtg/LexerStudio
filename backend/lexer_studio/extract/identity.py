@@ -10,8 +10,10 @@ from lexer_studio.config import settings
 # 4: lists; 5: lists inside list items; 6: total rows removed, printed sums filled, x-lexer-studio-infer;
 # 7: a party's value read only from another party's lines refused (parties.py);
 # 8: prompts sized by the server's token counts, a reply cut off is asked again in parts;
-# 9: a quote cut at its length limit is read on to the end of its line
-EXTRACTOR_VERSION = 9
+# 9: a quote cut at its length limit is read on to the end of its line;
+# 10: a party that is the other party read twice refused (parties.py); what a vision model parsed read from its
+# pictures too (photo.py); numbers printed as 1.234,56 (verify.py)
+EXTRACTOR_VERSION = 10
 
 
 def model_id() -> str:

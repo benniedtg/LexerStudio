@@ -19,6 +19,9 @@ REVISIONS = {OVIS: "5836ee09721235682afe7229595b688e7ba750bb", PADDLE: "7eb299a0
 LAYOUT_MODEL = {"name": "PP-DocLayoutV3", "revision": "241f8bdfc77a7c7bee915a5057aaee58c235a8d3"}
 OVIS_PROMPT = "document_structured"
 OVIS_MAX_TOKENS = 16384  # the model card's
+# The server ends a reply that has written the same tokens this many times over (finish_reason "repetition"): the model is
+# stuck ("0000...") and would go on to max_tokens, two minutes. In 1,000 good replies a dot leader's 80 dots repeat most.
+RUNAWAY = {"max_pattern_size": 40, "min_pattern_size": 1, "min_count": 100}
 CROP_MAX_TOKENS = 4096
 CROP_WORKERS = 8
 POLL_S = 1.0
@@ -131,7 +134,7 @@ class VlmClient:
         url = "data:image/png;base64," + base64.b64encode(png).decode()
         body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0, "messages": [{
             "role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}],
-        }]}
+        }], "repetition_detection": RUNAWAY}
         reply = self._request("POST", "/v1/chat/completions", budget, json=body).json()
         usage = reply.get("usage") or {}
         return {"text": reply["choices"][0]["message"]["content"], "finish_reason": reply["choices"][0]["finish_reason"],

@@ -110,13 +110,14 @@ def chat(
     image_png: bytes | None, prompt: str | list[dict], *, choice: list[str] | None = None,
     regex: str | None = None, json_schema: dict | None = None, max_tokens: int = 64,
     timeout_s: float | None = None, top_logprobs: int | None = None, server: str | None = None,
-    model: str | None = None,
+    model: str | None = None, stop: list[str] | None = None,
 ) -> Reply:
     """One VLM reply, thinking off, at temperature 0. With an image, the message holds it (a PNG data URL) and then
     the prompt; without one, the message is the prompt alone, which may be a list of parts (texts and images). At
     most one of choice, regex and json_schema constrains the reply (vLLM's structured_outputs). `top_logprobs` asks
-    for that many alternatives per token. `server` (a URL) and `model` name another one than the VLM: Split's. A
-    prompt over the context limit is an HTTP 400 (httpx.HTTPStatusError)."""
+    for that many alternatives per token. The reply ends before any of the `stop` strings. `server` (a URL) and
+    `model` name another one than the VLM: Split's. A prompt over the context limit is an HTTP 400
+    (httpx.HTTPStatusError)."""
     if image_png is None:
         content: str | list = prompt
     else:
@@ -131,6 +132,8 @@ def chat(
         request["structured_outputs"] = constraint
     if top_logprobs is not None:
         request["top_logprobs"] = top_logprobs
+    if stop is not None:
+        request["stop"] = stop
     body = _post(settings.vlm_url if server is None else server, "/v1/chat/completions", request,
                  settings.vlm_timeout_s if timeout_s is None else timeout_s)
     first = body["choices"][0]

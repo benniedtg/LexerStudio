@@ -111,7 +111,8 @@ class InnerReading:
 
 @dataclass(frozen=True)
 class ListReading:
-    route: Literal["table", "text"]  # "text": the model named no table (read by read_text_list)
+    # "text": the model named no table (read by read_text_list); "photo": read by photo.PhotoReader
+    route: Literal["table", "text", "photo"]
     mappings: tuple[TableMapping, ...]
     items: tuple[dict[str, dict], ...]  # per item, in reading order: leaf template path -> field record
     truncated: bool  # table route: past MAX_ITEMS items; text route: a reply was full, the document may hold more

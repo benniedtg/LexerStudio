@@ -509,7 +509,8 @@
             "number",
             "null"
           ],
-          "description": "Total before tax and tip"
+          "description": "Total before tax and tip",
+          "x-lexer-studio-sum": "items[].amount"
         },
         "tax": {
           "type": [
