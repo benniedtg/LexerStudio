@@ -23,9 +23,10 @@ import { type RunTab, RunTabs } from "@/components/RunTabs";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SplitPane } from "@/components/SplitPane";
 import { SplitRun } from "@/components/SplitRun";
+import { isSheetTable, type SheetRow, SpreadsheetView } from "@/components/SpreadsheetView";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TableGrid } from "@/components/TableGrid";
-import { ApiError, api, etaLabel, getJobResult, isActive, jobProgress, parseWithMode, startParse } from "@/lib/api";
+import { ApiError, api, etaLabel, getJobResult, isActive, jobProgress, parseWithMode, saveExcel, startParse } from "@/lib/api";
 import { badgeStyle } from "@/lib/blockStyles";
 import { pageRanges } from "@/lib/passes";
 import { saveFile } from "@/lib/saveFile";
@@ -35,8 +36,8 @@ import { useCanSplit } from "@/lib/useCanSplit";
 import { useModelServer } from "@/lib/useModelServer";
 
 /** The views of a parse result. */
-type Tab = "blocks" | "markdown" | "json";
-const TABS: Tab[] = ["blocks", "markdown", "json"];
+type Tab = "blocks" | "markdown" | "spreadsheet" | "json";
+const TABS: Tab[] = ["blocks", "markdown", "spreadsheet", "json"];
 const FURNITURE = new Set<BlockType>(["Header", "Footer"]);
 
 /** The smallest box around all of them, or null if there are none. */
@@ -128,7 +129,8 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const [hiddenTypes, setHiddenTypes] = useState<Set<BlockType>>(new Set());
   const [lowOnly, setLowOnly] = useState(false);
   const [pane, setPane] = useState<RunTab>("results");
-  const [tab, setTab] = useState<Tab>("blocks");
+  const [chosenTab, setTab] = useState<Tab>("blocks");
+  const [sheetRow, setSheetRow] = useState<SheetRow | null>(null); // chosen in the spreadsheet
   const [chosenHit, setHit] = useState<SearchHit | null>(null);
   const hit = highlight ?? chosenHit;
   const [evidence, setEvidence] = useState<EvidenceBox[] | null>(null); // the Extract panel's selected field
@@ -215,6 +217,9 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
     for (const b of visible) byPage.set(b.bbox.page, [...(byPage.get(b.bbox.page) ?? []), b]);
     return byPage;
   }, [visible]);
+  // A result without a table has no Spreadsheet tab, which may be open when a new parse replaces the one that had.
+  const sheetTables = useMemo(() => new Set(blocks.filter(isSheetTable).map((b) => b.id)), [blocks]);
+  const tab = chosenTab === "spreadsheet" && !sheetTables.size ? "blocks" : chosenTab;
   const pageOf = useMemo(() => new Map(blocks.map((b) => [b.id, b.bbox.page])), [blocks]);
 
   // Boxes to highlight for the selected search hit, per page: a table row's cells, a table part's rows, or the
@@ -224,6 +229,10 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
     if (extract) {
       for (const e of evidence ?? []) byPage.set(e.page, [...(byPage.get(e.page) ?? []), e.bbox]);
       return byPage;
+    }
+    if (tab === "spreadsheet" && sheetRow) {
+      const box = union(sheetRow.cells.flatMap((c) => (c.bbox ? [c.bbox] : [])));
+      return box ? byPage.set(sheetRow.page, [box]) : byPage;
     }
     if (!hit) return byPage;
     const byId = new Map(blocks.map((b) => [b.id, b]));
@@ -239,7 +248,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
       byPage.set(cite.page, [...(byPage.get(cite.page) ?? []), box ?? cite.bbox]);
     }
     return byPage;
-  }, [hit, blocks, extract, evidence]);
+  }, [hit, blocks, extract, evidence, tab, sheetRow]);
 
   // Bring the hit's first highlight into view once it is drawn.
   const loaded = parse !== null;
@@ -258,6 +267,18 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
     );
     return () => cancelAnimationFrame(frame);
   }, [evidence]);
+  const selectRow = useCallback((row: SheetRow) => {
+    setSelectedId(row.blockId);
+    setSheetRow(row);
+  }, []);
+  useEffect(() => {
+    if (!sheetRow) return;
+    const frame = requestAnimationFrame(() =>
+      (document.querySelector("[data-highlight]") ?? document.querySelector(`[data-block="${sheetRow.blockId}"]`))
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [sheetRow]);
   const selectedPage = selectedId ? pageOf.get(selectedId) : undefined;
   const hoveredPage = hoveredId ? pageOf.get(hoveredId) : undefined;
 
@@ -267,9 +288,10 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const select = useCallback((blockId: string, from: "page" | "list") => {
     setSelectedId(blockId);
     setPane("results");
-    setTab((open) => (open === "json" ? "blocks" : open));
+    setSheetRow(null);
+    setTab((open) => (open === "json" || (open === "spreadsheet" && !sheetTables.has(blockId)) ? "blocks" : open));
     setScrollTarget({ id: blockId, side: from === "page" ? "list" : "page" });
-  }, []);
+  }, [sheetTables]);
   useLayoutEffect(() => {
     if (!scrollTarget) return;
     const { id: blockId, side } = scrollTarget;
@@ -313,12 +335,13 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
 
   const stats = pinned ? null : doc.job?.stats;
   const markdown = parse?.result.chunks.map((c) => c.content).join("\n\n") ?? "";
-  // The open tab decides the format: Markdown as Markdown, anything else as JSON.
+  // The open tab decides the format: Markdown as Markdown, the spreadsheet as an Excel file, anything else as JSON.
   const download = async (parsed: ParseResponse) => {
     const name = doc.filename.replace(/\.[^.]+$/, "");
     setDownloadError(null);
     try {
       if (tab === "markdown") saveFile(`${name}.md`, markdown, "text/markdown");
+      else if (tab === "spreadsheet") await saveExcel("parse_results", parsed.parse_result_id);
       else saveFile(`${name}.json`, JSON.stringify(await getJobResult(parsed.job_id), null, 2), "application/json");
     } catch (e) {
       setDownloadError(e instanceof Error ? e.message : String(e));
@@ -394,7 +417,7 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
   const result = parse && (
     <>
     <div className="flex shrink-0 gap-1 border-b border-edge px-2 pt-1">
-      {TABS.map((t) => (
+      {TABS.filter((t) => t !== "spreadsheet" || sheetTables.size > 0).map((t) => (
         <button
           key={t}
           onClick={() => setTab(t)}
@@ -460,6 +483,9 @@ export function Viewer({ id, process = false, extract = false, split: splitting 
     )}
     {tab === "markdown" && (
       <MarkdownPreview key={parse.parse_result_id} blocks={blocks} selectedId={selectedId} hoveredId={hoveredId} onHover={setHoveredId} onSelect={selectFromList} />
+    )}
+    {tab === "spreadsheet" && (
+      <SpreadsheetView key={parse.parse_result_id} resultId={parse.parse_result_id} selectedId={selectedId} onRow={selectRow} />
     )}
     {tab === "json" && <JobJson jobId={parse.job_id} parseResultId={parse.parse_result_id} />}
     </>

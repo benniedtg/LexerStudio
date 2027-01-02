@@ -106,6 +106,21 @@ export interface JobResult {
   items: { pages: { page_number: number }[] } | null;
 }
 
+/** A cell of a sheet: its text in plain characters, and its looks. */
+export interface SheetCell extends TableCell {
+  align: "left" | "right" | "center";
+  /** How many steps its text is set in, as the page sets a label under another. */
+  indent: number;
+}
+
+/** One sheet of a result's spreadsheet: a table, or the parts of one that goes on over several pages. */
+export interface Sheet {
+  name: string;
+  /** Its table blocks; `row` is the sheet's row where the part begins. */
+  parts: { block_id: string; page: number; row: number }[];
+  cells: SheetCell[];
+}
+
 export type JobStatus = "queued" | "running" | "succeeded" | "partial" | "failed" | "canceled";
 
 export interface Job {
@@ -221,6 +236,7 @@ export interface Run {
   expires_at: string | null; // null until the document's first parse is done, or when it is `kept`
   kept: boolean; // it stays until someone deletes it
   result_id: string | null; // the parse result, extraction or split
+  has_table: boolean; // a parse whose result has a table to show as a spreadsheet
   latest: boolean; // false for a parse result that a later parse of the document replaced
 }
 

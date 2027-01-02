@@ -27,6 +27,7 @@ class RunView(BaseModel):
     expires_at: datetime | None
     kept: bool  # it has no retention: it stays until someone deletes it
     result_id: str | None  # the parse result, extraction or split
+    has_table: bool  # a parse whose result has a table to show as a spreadsheet
     latest: bool  # the document's latest parse result; true for the other features
 
     @classmethod
@@ -41,6 +42,7 @@ class RunView(BaseModel):
             pages=doc.page_count, mode=job.mode if feature == "parse" and job else None, status=run.status, stage=stage,
             eta_s=eta_s, error=error, created_at=run.created_at, finished_at=job.finished_at if run.own_job else None,
             expires_at=run.expires_at, kept=doc.retention_hours is None, result_id=run.result_id,
+            has_table=feature == "parse" and bool(job and (job.stats or {}).get("tables")),
             latest=feature != "parse" or run.result_id in (None, doc.latest_parse_result_id),
         )
 

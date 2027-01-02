@@ -33,6 +33,7 @@ from lexer_studio.parse.budget import Deadline
 from lexer_studio.parse.pipeline import parse_document
 from lexer_studio.procs import hold_writer_lock, process_started_at
 from lexer_studio.schema import EnhanceConfig, ParseResponse
+from lexer_studio.sheets.book import SheetBook
 from lexer_studio.storage import doc_key, storage
 
 log = logging.getLogger(__name__)
@@ -214,6 +215,7 @@ def convert(req: dict, notify: Callable[[dict], None] | None = None) -> dict:
         "pages": result.usage.num_pages,
         "blocks": len(blocks),
         "low_confidence_blocks": sum(b.confidence == "low" for b in blocks),
+        "tables": SheetBook.count(result),  # the history offers a spreadsheet by it
         "failed_pages": [p.page for p in result.pages if p.error],
     }
     if reused:  # no "processing": the time per page of a copy says nothing about parsing (eta.rates skips it)

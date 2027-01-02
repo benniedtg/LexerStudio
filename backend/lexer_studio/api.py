@@ -6,7 +6,9 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, Depends, FastAPI, Form, Header, Query, Request, UploadFile
@@ -61,6 +63,9 @@ from lexer_studio.schema import (
     ExtractionSummary, ExtractOut, JobOut, ModelServerOut, ParseConfig, ParseIn, ParseResponse, RetrievalConfig, SchemaFieldOut,
     SchemaIssueOut, SchemaSizeOut, SearchIn, SearchOut, UploadOut, ValidateSchemaOut,
 )
+from lexer_studio.sheets.book import SheetBook, Spreadsheet
+from lexer_studio.sheets.excel import ExcelFile
+from lexer_studio.sheets.extraction import ExtractionBook
 from lexer_studio.split.errors import SplitError
 from lexer_studio.split.move import Move
 from lexer_studio.split.request import SplitRequest
@@ -462,6 +467,29 @@ def get_parse_result(result_id: str, org_id: str = Depends(require_org), session
     return _read_result(_get_result(session, org_id, result_id))
 
 
+@app.get("/v1/parse_results/{result_id}/spreadsheet", response_model=Spreadsheet)
+def get_result_spreadsheet(result_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)):
+    """The result's tables as sheets, a table that goes on over several pages as one. Empty for a result without tables,
+    as every fast one is."""
+    return Spreadsheet(sheets=SheetBook(_read_result(_get_result(session, org_id, result_id))).sheets)
+
+
+@app.get("/v1/parse_results/{result_id}/spreadsheet.xlsx")
+def get_result_excel(result_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)):
+    """The same sheets as an Excel file. A printed number is a number in it, shown as the document prints it."""
+    result = _get_result(session, org_id, result_id)
+    book = SheetBook(_read_result(result))
+    if not book.sheets:
+        raise ApiError(404, "no_table", "This result has no table.")
+    return _excel(ExcelFile.of_tables(book), session.get(Document, result.document_id).filename)
+
+
+def _excel(file: ExcelFile, document_name: str, suffix: str = "") -> Response:
+    name = quote(f"{Path(document_name).stem}{suffix}.xlsx")
+    return Response(file.data(), media_type=ExcelFile.MEDIA_TYPE,
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
 def _serve(key: str, media_type: str, filename: str | None = None) -> FileResponse:
     if not storage.exists(key):
         raise ApiError(404, "not_found", f"{key.rsplit('/', 1)[-1]} is not available.")
@@ -699,8 +727,12 @@ def get_job_result(job_id: str, org_id: str = Depends(require_org), session: Ses
         raise ApiError(404, "not_found", f"Job {job_id} is not a parse job.")
     found = {r.phase: r for r in session.scalars(select(ParseResult).where(ParseResult.job_id == job.id))}
     result = found.get("final") or found.get("preliminary")
-    markdown, items = result_pages(_read_result(result)) if result is not None else (None, None)
-    return JobResult(job=result_job(job, session.get(Document, job.document_id)), markdown=markdown, items=items)
+    doc = session.get(Document, job.document_id)
+    if result is None:
+        return JobResult(job=result_job(job, doc, None), markdown=None, items=None)
+    response = _read_result(result)
+    markdown, items = result_pages(response)
+    return JobResult(job=result_job(job, doc, SheetBook.count(response) > 0), markdown=markdown, items=items)
 
 
 # --- history and page counts (docs/home-plan.md) -------------------------------------------------------------------
@@ -994,6 +1026,18 @@ def _extraction_out(session: Session, row: Extraction, expanded: set[str]) -> Ex
         lists=stored.get("lists"), usage=stored.get("usage"), processing=stored.get("processing"), job=_job_out(job),
         **submitted,
     )
+
+
+@app.get("/v1/extractions/{extraction_id}/spreadsheet.xlsx")
+def get_extraction_excel(
+    extraction_id: str, org_id: str = Depends(require_org), session: Session = Depends(get_session)
+):
+    """The extraction's verified values as an Excel file: a sheet of its fields, and one per list."""
+    row = _get_extraction(session, org_id, extraction_id)
+    file = ExtractionBook(_extraction_out(session, row, set()).result or {}).file()
+    if file is None:
+        raise ApiError(404, "no_values", "This extraction has no values.")
+    return _excel(file, session.get(Document, row.document_id).filename, "-extract")
 
 
 @app.get("/v1/documents/{doc_id}/extractions", response_model=ExtractionList)

@@ -27,6 +27,7 @@ import type {
   Run,
   SchemaIssue,
   SearchOut,
+  Sheet,
   SplitOut,
   SplitSettings,
   SplitSummary,
@@ -36,6 +37,7 @@ import type {
   TagValue,
   ValidateSchemaOut,
 } from "./types";
+import { saveFile } from "./saveFile";
 
 export class ApiError extends Error {
   constructor(
@@ -56,23 +58,36 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/v1${path}`, { cache: "no-store", ...init });
   const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      body?.error?.code ?? "http_error",
-      body?.error?.message ?? res.statusText,
-      body?.error?.job_id ?? null,
-      body?.error?.eta_s ?? null,
-      Array.isArray(body?.error?.issues) ? body.error.issues : null,
-    );
-  }
+  if (!res.ok) throw refusal(res, body);
   return body as T;
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the body of an error, whatever it is
+const refusal = (res: Response, body: any) =>
+  new ApiError(
+    res.status,
+    body?.error?.code ?? "http_error",
+    body?.error?.message ?? res.statusText,
+    body?.error?.job_id ?? null,
+    body?.error?.eta_s ?? null,
+    Array.isArray(body?.error?.issues) ? body.error.issues : null,
+  );
 
 /** Files of one published parse result: they never change, whatever later parses do. */
 export const resultPageImageUrl = (resultId: string, page: number) => `/api/v1/parse_results/${resultId}/pages/${page}/image`;
 
 export const getParseResult = (id: string) => api<ParseResponse>(`/parse_results/${id}`);
+
+/** A result's tables as sheets; empty when it has none. */
+export const getSheets = async (resultId: string) => (await api<{ sheets: Sheet[] }>(`/parse_results/${resultId}/spreadsheet`)).sheets;
+
+/** Saves the Excel file of a parse result or an extraction, under the name the API gives it. */
+export async function saveExcel(of: "parse_results" | "extractions", id: string): Promise<void> {
+  const res = await fetch(`/api/v1/${of}/${id}/spreadsheet.xlsx`, { cache: "no-store" });
+  if (!res.ok) throw refusal(res, await res.json().catch(() => null));
+  const [, name] = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "") ?? [];
+  saveFile(name ? decodeURIComponent(name) : `${id}.xlsx`, await res.blob(), res.headers.get("content-type") ?? "");
+}
 
 /** A parse job and what it read, page by page: the JSON tab and its download. */
 export const getJobResult = (jobId: string) => api<JobResult>(`/jobs/${jobId}/result`);
