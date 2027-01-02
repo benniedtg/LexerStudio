@@ -2,11 +2,6 @@ name: Deploy Lexer Studio
 
 on:
   workflow_dispatch:
-    inputs:
-      modal_deployed:
-        description: 'The matching Modal apps have been deployed from this commit'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -24,8 +19,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
+  # Builds while the tests run. Nothing goes live unless both succeed.
   publish:
-    needs: ci
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -42,9 +38,10 @@ jobs:
           persist-credentials: false
       - name: Check build disk
         run: |
-          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
+          enough() { test "$(df -Pk . | awk 'NR == 2 {print $4}')" -ge $((25 * 1024 * 1024)); }
+          enough || sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet # takes over a minute
           df -h .
-          test "$(df -Pk . | awk 'NR == 2 {print $4}')" -ge $((25 * 1024 * 1024))
+          enough
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -85,7 +82,7 @@ jobs:
           printf 'backend=%s\nweb=%s\nparse=%s\n' "$backend" "$web" "$parse" | tee -a "$GITHUB_OUTPUT"
 
   deploy:
-    needs: publish
+    needs: [ci, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: production
@@ -96,7 +93,6 @@ jobs:
       BASELINE: ffb35402529a57bc4ce80ea4d2f4757dde845d0c
       VPS_HOST: ${{ vars.VPS_HOST }}
       VPS_USER: ${{ vars.VPS_USER }}
-      MODAL_DEPLOYED: ${{ inputs.modal_deployed }}
       BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
       WEB_IMAGE: ${{ needs.publish.outputs.web }}
       PARSE_VERSION: ${{ needs.publish.outputs.parse }}
@@ -106,29 +102,17 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check live release and apply
+      - name: Check the live release
+        id: live
         env:
           VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REGISTRY_USER: ${{ github.actor }}
         run: |
-          [[ $VPS_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && $VPS_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
           git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA" || {
             echo 'main must contain the running M4 baseline commit. Merge M4 preserving its ancestry.'
             exit 1
           }
-          umask 077
-          ssh_dir=$(mktemp -d)
-          trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$ssh_dir/key"
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          ssh_vps=(ssh -T -F /dev/null -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes
-            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=30
-            -o ServerAliveCountMax=3 "$VPS_USER@$VPS_HOST")
-
-          status=$("${ssh_vps[@]}" status </dev/null)
+          status=$(scripts/vps.sh status </dev/null)
           status_pattern='^([0-9a-f]{40}) ([0-9a-f]{32}) ([0-9a-f]{40}) (-|[0-9a-f]{40})$'
           [[ $status =~ $status_pattern ]]
           live_sha=${BASH_REMATCH[1]} live_parse=${BASH_REMATCH[2]}
@@ -141,17 +125,52 @@ jobs:
             echo "Release $GITHUB_SHA must descend from live commit $live_sha."
             exit 1
           }
-          gpu=$(git rev-parse "$GITHUB_SHA:backend/lexer_studio/gpu")
+          gpu_dir=backend/lexer_studio/gpu
+          gpu=$(git rev-parse "$GITHUB_SHA:$gpu_dir")
+          # The worker refuses a parse service of another version, so that app follows every such change. The model
+          # servers restart when they are deployed, so each only when its own file changed.
+          apps=
           if [[ $PARSE_VERSION != "$live_parse" || $gpu != "$live_gpu" ]]; then
-            if [[ $MODAL_DEPLOYED != true ]]; then
-              echo 'Deploy Modal from the release SHA (parse_app, plus models_app or vlmparse_app when changed).'
-              echo 'Then rerun with modal_deployed checked.'
-              exit 1
-            fi
+            apps=parse_app
+            for app in models_app vlmparse_app split_app; do
+              git diff --quiet "$live_sha" "$GITHUB_SHA" -- "$gpu_dir/$app.py" "$gpu_dir/contract.py" || apps+=" $app"
+            done
           fi
+          printf 'sha=%s\ngpu=%s\napps=%s\n' "$live_sha" "$gpu" "$apps" | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.live.outputs.apps != ''
+        with:
+          version: '0.13.5'
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Deploy the Modal apps that changed
+        if: steps.live.outputs.apps != ''
+        working-directory: backend
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          LEXER_STUDIO_VLMPARSE_APP: lexer-studio-vlmparse # without it, vlmparse_app deploys the dev app
+          APPS: ${{ steps.live.outputs.apps }}
+        run: |
+          [[ -n $MODAL_TOKEN_ID && -n $MODAL_TOKEN_SECRET ]] || {
+            echo 'Add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET to the production environment (docs/deploy.md §10).'
+            exit 1
+          }
+          for app in $APPS; do uv run --locked --no-dev modal deploy -m "lexer_studio.gpu.$app"; done
+      - name: Update the server
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          LIVE_SHA: ${{ steps.live.outputs.sha }}
+          GPU: ${{ steps.live.outputs.gpu }}
+          MODAL_DEPLOYED: ${{ steps.live.outputs.apps != '' }}
+        run: |
           # The fixed header lines are followed by the raw Compose file. SSH provides an authenticated channel.
           {
-            printf '%s\n' "$live_sha" "$GITHUB_SHA" "$PARSE_VERSION" "$gpu" \
+            printf '%s\n' "$LIVE_SHA" "$GITHUB_SHA" "$PARSE_VERSION" "$GPU" \
               "$BACKEND_IMAGE" "$WEB_IMAGE" "$MODAL_DEPLOYED" "$REGISTRY_USER" "$REGISTRY_TOKEN"
             git show "$GITHUB_SHA:compose.yaml"
-          } | "${ssh_vps[@]}" apply
+          } | scripts/vps.sh apply
