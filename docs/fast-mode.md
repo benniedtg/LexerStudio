@@ -1,7 +1,7 @@
 # Fast mode: reading a PDF by rules alone
 
 Parse mode `fast`, built 2026-12-29 in `backend/lexer_studio/fastmode/`. The other modes are `standard` (Docling, the
-default) and `vision` (`docs/m4-plan.md`).
+default) and `agentic` (`docs/m4-plan.md`, where it is called vision).
 
 **Why:** a mode for plain text documents at high volume, at the lowest cost for each page. It gives the text and the page
 laid out as printed (spatial text). No AI model runs, so it needs no GPU, and it cannot read what is only a picture.
