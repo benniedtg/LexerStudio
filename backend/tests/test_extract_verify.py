@@ -87,6 +87,13 @@ def reply(value, *evidence):
     (0.125, "rate 12.5%"),
     (7, "7"),
     (3.0, "3"),
+    (1234.56, "Total EUR 1.234,56"),
+    (1234567, "Rp 1.234.567"),
+    (25000, "25.000"),
+    (56000, "Rp.56.000"),
+    (25, "25.000"),
+    (12.5, "12,50"),
+    (-12.5, "-12,50"),
 ])
 def test_number_match(value, text):
     assert check_value(NUMBER, value, text) == ("match", False)
@@ -96,6 +103,8 @@ def test_number_match(value, text):
     (1235, "Total 1,234"),
     (1234, "no figures here"),
     (5, "−5"),
+    (1234, "1.234,56"),
+    (168001, "192.168.001.001"),
     (True, "1"),
     ("1234", "1234"),
 ])

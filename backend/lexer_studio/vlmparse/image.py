@@ -27,3 +27,12 @@ def crop_png(png: bytes, box: list[float]) -> bytes:
     out = io.BytesIO()
     image.crop((left, top, min(image.width, max(right, left + 1)), min(image.height, max(bottom, top + 1)))).save(out, "PNG")
     return out.getvalue()
+
+
+def halve_png(png: bytes) -> tuple[bytes, int, int]:
+    """The picture at half its size: the PNG and its width and height in pixels."""
+    image = Image.open(io.BytesIO(png))
+    half = image.resize((max(1, image.width // 2), max(1, image.height // 2)), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    half.save(out, "PNG")
+    return out.getvalue(), half.width, half.height

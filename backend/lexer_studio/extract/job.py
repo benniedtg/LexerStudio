@@ -38,6 +38,7 @@ CALLS_PER_GROUP = 3
 SET_ALLOWANCE_S = 120.0
 SET_ESTIMATE_S = 10.5  # building the chunk set, at most as measured
 CALL_ESTIMATE_S = 11.0  # a group's call at p50, for the progress estimate
+PICTURED_PAGES = 4  # of a scan, whose pictures are read one after another: the most tested
 
 
 def extraction_settings(compiled: CompiledSchema, instructions: str | None) -> dict:
@@ -212,8 +213,14 @@ def _run(session: Session, job: jobs.ClaimedJob, lost: threading.Event, started:
     response = ParseResponse.model_validate_json(storage.read_bytes(result.result_key))
 
     search = run.needs_search(response, compiled, instructions)
+    # Extract looks at the pictures of what a vision model parsed, too (extract/photo.py): one page, or a few scanned
+    # ones. Of several pages with a text layer it reads no more that way, in twice the time.
+    mode = response.processing.mode if response.processing else None
+    scanned = len(response.pages) <= PICTURED_PAGES and all(page.text_source != "native" for page in response.pages)
+    looks = not search and mode not in (None, "fast", "standard") and (len(response.pages) == 1 or scanned)
+    pages = len(response.pages) if looks else 0
     groups = len(group_leaves(compiled)) + 2 * len(compiled.arrays)  # a list takes up to two calls
-    jobs.set_budget(session, job, budget_s(groups, search))
+    jobs.set_budget(session, job, budget_s(groups + pages, search))
     jobs.progress(session, job, "extract", (SET_ESTIMATE_S if search else 0) + groups * CALL_ESTIMATE_S)
 
     chunk_set = None
@@ -224,7 +231,10 @@ def _run(session: Session, job: jobs.ClaimedJob, lost: threading.Event, started:
             return
     session.commit()  # end the read transaction before the long calls
 
-    extraction = run.extract(response, compiled, instructions, session=session, chunk_set=chunk_set, image=image)
+    extraction = run.extract(
+        response, compiled, instructions, session=session, chunk_set=chunk_set, image=image,
+        pictures=[storage.read_bytes(f"{result.storage_prefix}/pages/{n}.webp") for n in range(1, pages + 1)],
+    )
     if lost.is_set():
         log.info("job %s attempt %d: canceled; nothing recorded", job.id, job.attempt)
         return

@@ -17,6 +17,7 @@ from lexer_studio.extract import identity, job as extract_job, run, verify
 from lexer_studio.extract.schema import compile_schema
 from lexer_studio.gpu import models
 from lexer_studio.retrieval import indexing
+from lexer_studio.schema import PageInfo, PageScores, Processing
 from lexer_studio.storage import attempt_key, doc_key, storage
 from tests.conftest import add_document, add_parse
 from tests.test_extract_context import haystack, pages
@@ -373,3 +374,37 @@ def test_only_a_pdf_can_have_high_fields(session, org, setup, monkeypatch, conte
     extract_job.process(claim(session), threading.Event())
     confidence = row_of(session, row).counts["fields"]["confidence"]
     assert (confidence.get("high", 0) > 0) is high
+
+
+@pytest.mark.parametrize(
+    ("content_type", "mode", "count", "source", "seen"),
+    [("image/jpeg", "agentic", 1, "ocr", 1), ("image/jpeg", "standard", 1, "ocr", 0),
+     ("image/tiff", "agentic", 2, "ocr", 2),
+     ("application/pdf", "agentic", 1, "native", 1), ("application/pdf", "fast", 1, "native", 0),
+     ("application/pdf", "agentic", 4, "ocr", 4), ("application/pdf", "agentic", 5, "ocr", 0),
+     ("application/pdf", "agentic", 2, "native", 0)],
+)
+def test_extract_sees_the_pages_that_a_vision_model_parsed(
+    session, org, setup, monkeypatch, content_type, mode, count, source, seen,
+):
+    doc, _ = setup
+    doc.content_type = content_type
+    page = PageInfo(page=1, width=600, height=800, rotation=0, text_source=source,
+                    scores=PageScores(native_text=None, layout=None, ocr=None))
+    processing = Processing(mode=mode, budget_s=1, page_count=count, elapsed_s=1, preparation_s=0, passes=[],
+                            timeout_stage=None)
+    parsed = DOC.model_copy(update={"pages": [page] * count, "processing": processing})
+    result = store_result(session, org[0], doc.id, parsed)
+    for n in range(1, count + 1):
+        storage.write_bytes(f"{result.storage_prefix}/pages/{n}.webp", f"page {n}".encode())
+    row, _ = add_extraction(session, org[0], doc.id, parse_result_id=result.id)
+    given = []
+    extract = run.extract
+
+    def spy(*a, pictures, **kw):
+        given.append(pictures)
+        return extract(*a, **kw)
+
+    monkeypatch.setattr(run, "extract", spy)
+    extract_job.process(claim(session), threading.Event())
+    assert given == [[f"page {n}".encode() for n in range(1, seen + 1)]] and row_of(session, row).status == "succeeded"

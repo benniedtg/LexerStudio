@@ -284,6 +284,47 @@ def test_a_page_the_model_fails_is_todays_parse_and_the_rest_the_models(vlm, doc
     assert [p.text_source for p in response.pages] == ["native"] * 3
 
 
+class LostAtFullSize(RecordedClient):
+    """The recorded reply for a page's half-size picture, and a bad one for its full-size picture."""
+
+    def __init__(self, stem: str, bad: dict):
+        super().__init__("ovisocr3", stem)
+        self.bad, self.sizes = bad, []
+
+    def read_page(self, png, size, *, page=0, timeout_s=None):
+        found = super().read_page(png, size, page=page, timeout_s=timeout_s)
+        self.sizes.append(size)
+        return found if size[0] < 1000 else {**found, **self.bad}
+
+
+INVENTED = json.dumps([{"bbox": [50, 50, 900, 900], "category": "table", "content":
+                        "<table><tr><td>1</td><td>1</td></tr><tr><td>Total</td><td>500</td></tr></table>"}])
+
+
+@pytest.mark.parametrize("bad", [
+    {"raw": '[{"bbox": [50, 50, 900, 900], "category": "table", "content": "1' + "0" * 200, "finish_reason": "repetition"},
+    {"raw": "this is not { json"},
+    {"raw": INVENTED},
+])
+def test_a_scan_the_model_gets_lost_in_is_read_again_at_half_the_size(vlm, tmp_path, bad):
+    stem = "lab_report_s1_scan"
+    client = LostAtFullSize(stem, bad)
+    response = parse_vlm(stem, tmp_path, client)
+
+    (width, height), (half, half_height) = client.sizes[:2]
+    assert (half, half_height) == (width // 2, height // 2)
+    assert {p.stage for p in response.processing.passes} == {"vlm_parse"}
+    assert content_of(response, 1) == content_of(vlm("ovisocr3", stem)[0], 1)
+
+
+def test_a_good_reading_and_one_too_long_for_a_reply_are_not_read_again(tmp_path):
+    good = LostAtFullSize("lab_report_s1_scan", {})
+    parse_vlm("lab_report_s1_scan", tmp_path / "good", good)
+    full = LostAtFullSize("lab_report_s1_scan", {"finish_reason": "length"})
+    parse_vlm("lab_report_s1_scan", tmp_path / "full", full)
+    assert len(good.sizes) == len(full.sizes) == pages_of("lab_report_s1_scan")
+
+
 def test_a_server_that_goes_down_leaves_every_later_page_to_todays_parser(vlm, docling, tmp_path):
     stem = "bank_statement_s3"
 

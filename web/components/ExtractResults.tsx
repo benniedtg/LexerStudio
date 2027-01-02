@@ -144,9 +144,9 @@ function boxesOf(evidence: ExtractEvidence[]): EvidenceBox[] {
   });
 }
 
-/** Extraction confidence in whole percent (as displayed), or null when the field is not scored (empty, or an error). */
+/** Extraction confidence in whole percent (as displayed), or null when the field is not scored (shown empty, or an error). */
 const scoreOf = (f: ExtractField) => {
-  const x = f.granular_confidence.extract_confidence;
+  const x = f.status === "unverified" ? null : f.granular_confidence.extract_confidence;
   return typeof x === "number" ? Math.round(x * 100) : null;
 };
 
@@ -651,10 +651,13 @@ function InnerList({
   );
 }
 
-/** A value as shown: "Empty" for none, "Error" for a field the run could not extract. */
+/**
+ * A value as shown: "Empty" for none, "Error" for a field the run could not extract. An unverified value is not in the
+ * result either, so it is "Empty" here too; its citation says what the model gave.
+ */
 function Value({ field }: { field: ExtractField }) {
   if (field.status === "error") return <span className="text-red-300">Error</span>;
-  if (field.value === null) return <span className="italic text-ink-muted">Empty</span>;
+  if (field.value === null || field.status === "unverified") return <span className="italic text-ink-muted">Empty</span>;
   return <span className="break-words">{valueText(field.value)}</span>;
 }
 
@@ -662,7 +665,7 @@ function Value({ field }: { field: ExtractField }) {
 function Score({ field, threshold }: { field: ExtractField; threshold: number | null }) {
   const score = scoreOf(field);
   if (threshold === null || score === null) return null;
-  return <span className="ml-1.5 text-xs tabular-nums text-warn">{score}%</span>;
+  return <span className="text-xs tabular-nums text-warn"> ({score}% sure)</span>;
 }
 
 function ListCell({
@@ -757,7 +760,7 @@ function Citation({ field, sameParse }: { field: ExtractField; sameParse: boolea
       : field.value === null
         ? "Not in the document."
         : field.status === "unverified"
-          ? "Not found in the document as written."
+          ? `Left out: the model gave “${valueText(field.value)}”, which is not in the document as written.`
           : "No citation.";
   return (
     <div className="space-y-1 px-3 pb-2 text-xs">
@@ -770,6 +773,11 @@ function Citation({ field, sameParse }: { field: ExtractField; sameParse: boolea
             {e.bbox && <span className="ml-2 text-ink-muted">p. {e.bbox.page}</span>}
           </p>
         ))
+      )}
+      {field.refused && field.value !== null && (
+        <p className="text-warn">
+          Left out: “{valueText(field.value)}” only repeats {humanize(field.refused.same_as.replace(/\./g, " "))}, read from the same place.
+        </p>
       )}
       {field.inferred && quotes.length > 0 && (
         <p className="text-warn">Not printed in the document: inferred from {quotes.length === 1 ? "this line" : "these lines"}.</p>

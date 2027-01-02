@@ -28,6 +28,7 @@ from lexer_studio.extract.context import (
 )
 from lexer_studio.extract.groups import MAX_EVIDENCE, MAX_QUOTE, _example, _kind, group_leaves, reply_schema
 from lexer_studio.extract.parties import check_parties
+from lexer_studio.extract.photo import BLANKS, PhotoReader
 from lexer_studio.extract.reply import _LITERAL, _SPECIAL, _Node, _probability, _scan, _spans  # noqa: F401
 from lexer_studio.extract.result import assemble_result, validate_result
 from lexer_studio.extract.schema import ArrayNode, CompiledSchema, LeafNode, ObjectNode
@@ -242,11 +243,12 @@ def _repair_note(leaf: LeafNode, record: dict, entry: dict, context: GroupContex
 def extract(
     response: ParseResponse, compiled: CompiledSchema, instructions: str | None = None, *,
     session: Session | None = None, chunk_set: ChunkSet | None = None, repair: bool = REPAIR,
-    concurrency: int = CONCURRENCY, image: bool = False,
+    concurrency: int = CONCURRENCY, image: bool = False, pictures: Sequence[bytes] = (),
 ) -> Extraction:
     """Extracts the schema's fields from the parse result. Needs `session` and `chunk_set` when `needs_search` is
     true (ValueError otherwise). Raises models.ModelServerUnavailable; every other failure stays in its group.
-    `image` says the document was uploaded as an image (PNG, JPEG, TIFF): none of its fields is `high`."""
+    `image` says the document was uploaded as an image (PNG, JPEG, TIFF): none of its fields is `high`. `pictures`
+    are its pages: what fits the model beside them is read from both (photo.py), unless the document needs search."""
     started = time.perf_counter()
     view, groups, parents, budgets, strategy = _plan(response, compiled, instructions)
     if strategy == "search" and (session is None or chunk_set is None):
@@ -263,6 +265,15 @@ def extract(
             usage["prompt_tokens"] += reply.prompt_tokens
             usage["completion_tokens"] += reply.completion_tokens
 
+    seen: dict[str, dict] = {}  # the fields read from the pictures, by path
+    pictured: dict[str, lists.ListReading] = {}  # and the lists
+    if pictures and strategy == "document":
+        photo = PhotoReader(pictures, document_context(view), blocks, _photo_call, instructions, image)
+        seen, pictured = photo.read(
+            compiled.leaves, compiled.arrays, lambda leaf: _field_line(leaf, parents[leaf.path])
+        )
+        for key, n in photo.usage.items():
+            usage[key] += n
     records: dict[str, dict] = {}
     entries: dict[str, dict] = {}
 
@@ -288,6 +299,8 @@ def extract(
 
     asked = []
     for k, (group, ctx) in enumerate(zip(groups, contexts, strict=True)):
+        if all(leaf.path in seen for leaf in group):
+            continue
         if k in full:
             message = "The fields' descriptions fill the model's context, so no prompt was sent."
             for leaf in group:
@@ -311,10 +324,13 @@ def extract(
                 read(group, ctx, reply)
         asked = halves
 
+    records.update(seen)
+
     repairs = 0
     if repair:
         context_of = {leaf.path: ctx for group, ctx in zip(groups, contexts, strict=True) for leaf in group}
-        todo = [leaf for leaf in compiled.leaves if records[leaf.path]["status"] == "unverified"]
+        unseen = [leaf for leaf in compiled.leaves if leaf.path not in seen]
+        todo = [leaf for leaf in unseen if records[leaf.path]["status"] == "unverified"]
         calls = []
         for leaf in todo:
             ctx = context_of[leaf.path]
@@ -340,7 +356,8 @@ def extract(
     check_parties(compiled, records, blocks)
 
     list_records, list_items, inner_items = _read_lists(
-        compiled, response, view, strategy, blocks, instructions, session, chunk_set, concurrency, image, usage
+        compiled, response, view, strategy, blocks, instructions, session, chunk_set, concurrency, image, usage,
+        pictured,
     )
     context_of = {leaf.path: ctx for group, ctx in zip(groups, contexts, strict=True) for leaf in group}
     _reconcile_sums(compiled, records, list_records, list_items, inner_items, context_of, blocks, image)
@@ -356,7 +373,10 @@ def extract(
         usage={**usage, "seconds": round(time.perf_counter() - started, 2)},
         processing={
             "strategy": strategy, "groups": len(groups), "repairs": repairs,
-            "lists": {"table": by_route.count("table"), "text": by_route.count("text")},
+            "lists": {
+                "table": by_route.count("table"), "text": by_route.count("text"),
+                **({"photo": len(pictured)} if pictured else {}),
+            },
         },
         lists=list_records,
     )
@@ -391,6 +411,10 @@ def _run_all(
 
 def _list_call(prompt: str, schema: dict, max_tokens: int) -> models.Reply:
     return models.chat(None, prompt, json_schema=schema, max_tokens=max_tokens, timeout_s=TIMEOUT_S)
+
+
+def _photo_call(picture: bytes, prompt: str, schema: dict, max_tokens: int) -> models.Reply:
+    return models.chat(picture, prompt, json_schema=schema, max_tokens=max_tokens, timeout_s=TIMEOUT_S, stop=BLANKS)
 
 
 def _list_record(array: ArrayNode, reading: lists.ListReading | None, route: str, error: dict | None = None) -> dict:
@@ -434,14 +458,18 @@ def _whole_text(
 def _read_lists(
     compiled: CompiledSchema, response: ParseResponse, view: DocumentView, strategy: str, blocks: dict[str, Block],
     instructions: str | None, session: Session | None, chunk_set: ChunkSet | None, concurrency: int, image: bool,
-    usage: dict,
+    usage: dict, pictured: dict[str, lists.ListReading],
 ) -> tuple[dict[str, dict], dict[str, tuple[dict[str, dict], ...]], dict[str, tuple[tuple[dict[str, dict], ...], ...]]]:
-    """Reads every list: the table route for all, then the text route for those whose model named no table. A list
-    with lists inside its items maps their columns in the same call; when a table gives each parent's inner list
-    (D11) the text route reads the parents only, then the tables are given to them. Returns the records of the lists
-    (and of the lists inside them, by template path), their items (leaf template path -> field record), and each
-    inner list's items per outer item; adds the calls to `usage`."""
-    arrays = compiled.arrays
+    """Reads every list but those `pictured`, read from the photo: the table route for all, then the text route for
+    those whose model named no table. A list with lists inside its items maps their columns in the same call; when a
+    table gives each parent's inner list (D11) the text route reads the parents only, then the tables are given to them.
+    Returns the records of the lists (and of the lists inside them, by template path), their items (leaf template path
+    -> field record), and each inner list's items per outer item; adds the calls to `usage`."""
+    final: dict[str, tuple[lists.ListReading | None, str, dict | None]] = {
+        path: (reading, reading.route, None) for path, reading in pictured.items()
+    }
+    spent: dict[str, dict] = {path: reading.usage for path, reading in pictured.items()}
+    arrays = [a for a in compiled.arrays if a.path not in pictured]
     kwargs: dict[str, Any] = {"instructions": instructions, "image": image}
     first = _run_all(
         [
@@ -451,8 +479,6 @@ def _read_lists(
         ],
         concurrency,
     )
-    final: dict[str, tuple[lists.ListReading | None, str, dict | None]] = {}
-    spent: dict[str, dict] = {}
     for array, reading in zip(arrays, first, strict=True):
         spent[array.path] = {"calls": 1, "prompt_tokens": 0, "completion_tokens": 0}
         if isinstance(reading, httpx.HTTPStatusError):
@@ -491,7 +517,7 @@ def _read_lists(
                         reading = _whole_text(array, ctx, blocks, kwargs, spent[array.path]) or reading
                 final[array.path] = (reading, "text", reading.error)
     records, items, inner_items = {}, {}, {}
-    for array in arrays:
+    for array in compiled.arrays:
         reading, route, error = final[array.path]
         records[array.path] = _list_record(array, reading, route, error)
         items[array.path] = reading.items if reading is not None else ()

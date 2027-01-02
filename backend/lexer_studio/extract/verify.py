@@ -30,6 +30,8 @@ ValueCheck = Literal["match", "mismatch", "n/a"]
 # --- numbers --------------------------------------------------------------------------------------------------------
 
 _NUMBER = re.compile(r"(?<!\d)(\d{1,3}(?:[,    ]\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?)(\s?%)?")
+# The same as most of Europe, Indonesia and Brazil print them: 1.234,56 and 25.000 (also read as 25, above) and 12,50.
+_COMMA_DECIMAL = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+,\d{1,2})(?![\d]|[.,]\d)(\s?%)?")
 _CURRENCY_END = re.compile(r"(?:\b[A-Za-z]{3}|[A-Za-z]?[$€£¥])\s*$")
 _GROUP_SEPARATORS = dict.fromkeys(map(ord, ",    "))
 
@@ -38,8 +40,9 @@ def _numbers(text: str) -> list[float]:
     """Every number the text could mean: brackets and a leading minus make it negative, a percent reads both as
     written and as a fraction."""
     out: list[float] = []
-    for m in _NUMBER.finditer(text):
-        raw = m.group(1)
+    found = [(m, m.group(1)) for m in _NUMBER.finditer(text)]
+    found += [(m, m.group(1).replace(".", "").replace(",", ".")) for m in _COMMA_DECIMAL.finditer(text)]
+    for m, raw in found:
         # a plain space is ambiguous ("Items 12 345"): the grouped number and each part
         parts = [raw, *raw.split(" ")] if " " in raw else [raw]
         before = _CURRENCY_END.sub("", text[: m.start()].rstrip()).rstrip()

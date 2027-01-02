@@ -124,6 +124,110 @@ def test_values_with_their_own_evidence_or_no_match_are_kept():
         assert json.dumps(r, sort_keys=True) == before
 
 
+RECEIPT_PARTY = {
+    "type": "object",
+    "properties": {
+        "name": {"type": ["string", "null"]}, "tax_id": {"type": ["string", "null"]},
+        "phone": {"type": ["string", "null"]}, "city": {"type": ["string", "null"]},
+    },
+}
+RECEIPT = compile_schema({
+    "type": "object",
+    "properties": {
+        "vendor": {**RECEIPT_PARTY, "description": "Who issued the invoice, not the customer"},
+        "bill_to": {**RECEIPT_PARTY, "description": "Customer being billed"},
+    },
+})
+
+
+def receipt_records(**given) -> dict[str, dict]:
+    """A shop receipt read with an invoice's fields: the shop is given as the vendor, and again as the customer."""
+    out = {leaf.path: record(None) for leaf in RECEIPT.leaves}
+    for party in ("vendor", "bill_to"):
+        out[f"{party}.name"] = record("Harbour Grocers", "p1-b2")
+        out[f"{party}.tax_id"] = record("12 345 678 901", "p1-b2")
+        out[f"{party}.phone"] = record("9000 1234", "p1-b3")
+    out["vendor.city"] = record("Springvale", "p1-b3")
+    out.update({path.replace("__", "."): r for path, r in given.items()})
+    return out
+
+
+def receipt_blocks(above: str, line: str = "Harbour Grocers Tax Invoice ABN 12 345 678 901") -> dict:
+    doc = response([
+        block("p1-b1", "Text", above, top=0.1),
+        block("p1-b2", "Text", line, top=0.2),
+        block("p1-b3", "Text", "Springvale store, phone 9000 1234", top=0.3),
+    ])
+    return {b.id: b for c in doc.result.chunks for b in c.blocks}
+
+
+@pytest.mark.parametrize("above", ["harbour", "Welcome", "VENDOR"])
+def test_a_party_with_nothing_of_its_own_is_the_other_party_read_twice(above):
+    r = receipt_records()
+    check_parties(RECEIPT, r, receipt_blocks(above))
+    for rel in ("name", "tax_id", "phone"):
+        assert r[f"bill_to.{rel}"]["status"] == "unverified", rel
+        assert r[f"bill_to.{rel}"]["refused"] == {"reason": "other_party", "same_as": f"vendor.{rel}"}
+        assert r[f"vendor.{rel}"]["status"] == "verified" and "refused" not in r[f"vendor.{rel}"]
+    assert r["vendor.city"]["status"] == "verified"
+
+
+@pytest.mark.parametrize("above, line", [
+    ("Bill To", "Harbour Grocers"),  # the heading is the block above
+    ("Sold to:", "Harbour Grocers"),
+    ("Tax Invoice", "Bill To Harbour Grocers 12 345 678 901"),  # or the start of the name's own block
+])
+def test_a_name_under_the_customers_heading_stays_the_customers(above, line):
+    r = receipt_records()
+    before = json.dumps(r, sort_keys=True)
+    check_parties(RECEIPT, r, receipt_blocks(above, line))
+    assert json.dumps(r, sort_keys=True) == before
+
+
+def test_a_party_with_a_value_of_its_own_is_kept():
+    for own in (
+        {"bill_to__phone": record("9555 0000", "p1-b3")},  # another value
+        {"bill_to__phone": record("9000 1234", "p1-b1")},  # the same value, printed elsewhere too
+    ):
+        r = receipt_records(**own)
+        before = json.dumps(r, sort_keys=True)
+        check_parties(RECEIPT, r, receipt_blocks("harbour"))
+        assert json.dumps(r, sort_keys=True) == before
+
+
+def alike(compiled, *parties: str) -> dict[str, dict]:
+    """Two parties with the same name and tax ID from the same line, and nothing else."""
+    out = {leaf.path: record(None) for leaf in compiled.leaves}
+    for party in parties:
+        out[f"{party}.name"] = record("Harbour Grocers", "p1-b2")
+        out[f"{party}.tax_id"] = record("12 345 678 901", "p1-b2")
+    return out
+
+
+def test_of_two_parties_alike_the_customer_is_the_copy_when_the_document_opens_with_the_name():
+    """A receipt's customer came back with every value of the shop, so the shop had no more than it."""
+    blocks = receipt_blocks("harbour")
+    opening = {k: blocks[k] for k in ("p1-b2", "p1-b3")}
+    r = alike(RECEIPT, "vendor", "bill_to")
+    check_parties(RECEIPT, r, opening)
+    assert {p for p, x in r.items() if "refused" in x} == {"bill_to.name", "bill_to.tax_id"}
+
+    r = alike(RECEIPT, "vendor", "bill_to")  # below the real issuer's name, as in a letter's address window
+    check_parties(RECEIPT, r, blocks)
+    assert not any("refused" in x for x in r.values())
+
+    r = alike(RECEIPT, "vendor", "bill_to")  # under its own heading
+    check_parties(RECEIPT, r, {"p1-b2": receipt_blocks("x", "Bill To Harbour Grocers 12 345 678 901")["p1-b2"]})
+    assert not any("refused" in x for x in r.values())
+
+
+def test_two_parties_alike_are_kept_when_neither_is_a_customer():
+    lease = compile_schema({"type": "object", "properties": {"landlord": RECEIPT_PARTY, "tenant": RECEIPT_PARTY}})
+    r = alike(lease, "landlord", "tenant")
+    check_parties(lease, r, {"p1-b2": receipt_blocks("x")["p1-b2"]})
+    assert not any("refused" in x for x in r.values())
+
+
 def test_only_named_sibling_objects_are_parties_at_any_depth():
     flat = {"type": "object", "properties": {"name": {"type": ["string", "null"]}, "email": {"type": ["string", "null"]}}}
     compiled = compile_schema({

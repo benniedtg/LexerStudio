@@ -431,6 +431,7 @@ export interface ExtractField {
   signals: Record<string, number | null> | null;
   derived?: { sum_of: string }; // filled by code: the list's sum, as printed in the document (x-lexer-studio-sum)
   inferred?: boolean; // not printed: inferred from the cited lines, as the schema allows (x-lexer-studio-infer)
+  refused?: { reason: "other_party"; same_as: string }; // unverified: only repeats the other party's field at this path
 }
 
 /** A sum a number field declared over a list's item values (`x-lexer-studio-sum`). */
@@ -444,7 +445,7 @@ export interface ListCheck {
 
 /** One list (array) of the schema, by its path, in ExtractionOut.lists. Column keys are relative to the item. */
 export interface ListRecord {
-  route: "table" | "text";
+  route: "table" | "text" | "photo"; // photo: read from the picture beside its text (a photographed receipt)
   tables: string[];
   columns: Record<string, Record<string, number | null>>; // table id -> item key -> column index
   items: number;

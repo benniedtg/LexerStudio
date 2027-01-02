@@ -98,6 +98,7 @@ def test_ovis_reads_a_page_with_the_servers_prompt_and_writes_the_capture_record
     assert server.count("/prompts/document_structured.txt") == 1  # once per process
     body = json.loads([r for r in server.requests if r.url.path == "/v1/chat/completions"][0].content)
     assert (body["model"], body["temperature"], body["max_tokens"]) == (OVIS, 0, vlm_client.OVIS_MAX_TOKENS)
+    assert body["repetition_detection"] == vlm_client.RUNAWAY  # a stuck reply ends early
     parts = body["messages"][0]["content"]
     assert parts[0]["image_url"]["url"].startswith("data:image/png;base64,") and parts[1]["text"] == "Read the page."
     assert first["raw"] == second["raw"] == "[reply]" and first["finish_reason"] == "stop"
