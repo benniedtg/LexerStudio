@@ -37,6 +37,7 @@ def main() -> None:
     sub.add_parser("models-check", help="check the model servers (embedding and reranker) answer as search needs")
     sub.add_parser("models-supervisor", help="keep the model server running while retrieval needs it")
     sub.add_parser("janitor", help="run deletion cleanup and the retention sweep")
+    sub.add_parser("release-check", help="parse one small PDF through the running worker, after a release")
     sub.add_parser("apply-deletion-ledger", help="after restoring a backup: delete again what the ledger says is deleted")
     args = parser.parse_args()
 
@@ -96,6 +97,13 @@ def main() -> None:
         from lexer_studio.deletion import run
 
         run()
+    elif args.command == "release-check":
+        from lexer_studio.releasecheck.check import ReleaseCheck, ReleaseCheckFailed
+
+        try:
+            print(ReleaseCheck().run())
+        except ReleaseCheckFailed as e:
+            raise SystemExit(f"release check failed: {e}") from None
     elif args.command == "apply-deletion-ledger":
         from lexer_studio.db import init_db
         from lexer_studio.deletion import apply_ledger, process_one

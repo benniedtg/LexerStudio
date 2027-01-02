@@ -278,6 +278,10 @@ from `main`, set `VPS_HOST` (IPv4 address or DNS name on SSH port 22) and `VPS_U
 trusted VPS admin session or verify its fingerprint out of band. Test the dedicated key with strict host-key
 checking. `status` prints the current commit, parse version, GPU tree fingerprint and pending commit (or `-`).
 
+Add a Modal token of its own to the same environment, as the secrets `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`
+(modal.com → Settings → API Tokens): the workflow deploys the Modal apps with it. It can change every app in the Modal
+workspace, so keep it apart from the VPS's and the Mac's tokens, to be revoked on its own.
+
 Use private GHCR packages `ghcr.io/benniedtg/lexer-studio-backend` and `ghcr.io/benniedtg/lexer-studio-web`. Link
 both to the repository and give this repository Actions access if the package settings require it. The publish job
 gets package write access. The deploy job's short-lived read token is used only to pull the two digests, via its
@@ -291,18 +295,18 @@ own temporary Docker config. The backend build cache stays in the private backen
 1. Merge M4 into `main` in a way that keeps commit `ffb3540` in its ancestry. A squash or rebase that
    rewrites M4's commit IDs fails the deployment check. The selected commit also has to descend from the
    VPS's last healthy release.
-2. Open **Actions → Deploy Lexer Studio → Run workflow**, select **main**, and run it with the default settings.
-   GitHub runs both PR checks, publishes the two images, and passes their immutable digests to the VPS.
-3. If the guard detects a different parse version or GPU tree, deploy the matching Modal apps from the exact
-   **release SHA**. From `backend/` in that checkout, use `uv run --locked modal deploy -m lexer_studio.gpu.parse_app`.
-   Also deploy `lexer_studio.gpu.models_app` when it changed, and the document VLM's app when it changed, under its production
-   name: `LEXER_STUDIO_VLMPARSE_APP=lexer-studio-vlmparse uv run --locked modal deploy -m lexer_studio.gpu.vlmparse_app`
-   (without the name it deploys the dev app; §9, "Agentic parsing").
-   Rerun the manual workflow with **modal_deployed** checked. This checkbox records the operator's confirmation.
+2. Open **Actions → Deploy Lexer Studio → Run workflow**, select **main**, and run it. GitHub runs both PR checks and
+   builds the two images at the same time, and goes on when both succeed.
+3. The workflow compares the release with the live one. With another parse version or GPU tree it deploys the Modal apps
+   from the release SHA: `parse_app` always, `models_app`, `vlmparse_app` and `split_app` each only when its own file or
+   `contract.py` changed. Until the VPS is updated, a few minutes later, its worker finds a newer parse service than its
+   own. A run that stops in between leaves it so: run the workflow again, or deploy `parse_app` from the live commit.
 4. Allow the worker up to an hour to finish its current job. The workflow has up to 90 minutes for the VPS
    deployment job. The script applies the candidate schema, atomically installs the pins and Compose file, and
    replaces the six app services while keeping Postgres. It records the release as healthy after checking
-   Studio, the API, all six services and the running worker's parse version.
+   Studio, the API, all six services and the running worker's parse version, and after the worker has read a small
+   made-up PDF in Fast mode (`lexer-studio release-check`; skipped when the worker is busy with another document). The
+   file belongs to an organization of its own, "Release check", and expires like any upload.
 
 Verify through the Studio tunnel that an existing document is accessible. On the VPS, use
 `/usr/local/sbin/docintel-deploy status`, `docker compose config --images` and `docker compose ps`; use the
@@ -320,6 +324,9 @@ unapproved files before Docker reads them. Rollback uses the previously saved Co
 The approved file must keep the same database service, named volumes, service volume mounts and port
 bindings. Changes to these settings need a separate maintenance procedure. Set the image pins only through the
 deploy script. Treat manual edits to Compose and deploy state as maintenance and coordinate them with the deploy lock.
+
+When a release changes `scripts/deploy_vps.sh`, install that file too, with its command above. The release itself can
+go out before or after.
 
 ### Move a running host to the Lexer Studio names (once)
 
@@ -349,7 +356,7 @@ Old and new Modal apps run side by side: the live release keeps the old ones unt
    `LEXER_STUDIO_VLM_PARSER_URL`. Check them against the URLs step 1 printed. The model key works for both.
 3. Install `scripts/deploy_vps.sh` and `compose.yaml` of the release SHA with the two `install -o root` commands of §10.
    The new script runs releases from before and after the rename. `docintel-deploy status` must still print the live release.
-4. Run the workflow with **modal_deployed** checked. Its first build has no cache under the new image names, so it takes longer.
+4. Run the workflow. Its first build has no cache under the new image names, so it takes longer.
 5. Parse one document in each mode and ask it a question. `docker compose logs worker` must show the GPU, not the CPU.
 
 To go back, run `/usr/local/sbin/docintel-deploy rollback --modal-ready`: the old apps still run. Once no such rollback is

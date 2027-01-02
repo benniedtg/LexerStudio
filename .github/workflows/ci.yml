@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run of the push before it. A deploy has no pull request, so it is never stopped.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   studio:
     name: Studio
@@ -32,10 +37,38 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
 
-  backend:
-    name: Backend
+  changes:
+    name: Changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.files.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # a pull request is checked out merged: HEAD^1 is the branch it merges into
+          persist-credentials: false
+      - name: Skip the backend tests when a pull request changes only documents
+        id: files
+        run: |
+          backend=true
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            printf '%s\n' "$files"
+            grep -qvE '^docs/|^[^/]+\.md$' <<< "$files" || backend=false
+          fi
+          echo "backend=$backend" | tee -a "$GITHUB_OUTPUT"
+
+  backend-tests:
+    name: Backend tests (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [parse, agentic, notebooks, rest]
     defaults:
       run:
         working-directory: backend
@@ -44,6 +77,15 @@ jobs:
       LEXER_STUDIO_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5433/docintel_test
       LEXER_STUDIO_DEVICE: cpu
       HF_HOME: ${{ github.workspace }}/.cache/huggingface
+      # The suite takes 22 minutes on one machine, most of it in a few files. Each list runs on a machine of its own,
+      # about as long as the others; `rest` runs every file that is in no list, so a new file needs no entry here.
+      PART_parse: >-
+        tests/test_parse_fixtures.py tests/test_chunking.py tests/test_search.py tests/test_eval_extract.py
+        tests/test_extract_context.py tests/test_extract_run.py tests/test_index.py tests/test_remote.py
+      PART_agentic: >-
+        tests/test_vlmparse_pipeline.py tests/test_worker_restart.py tests/test_deletion.py tests/test_eta.py
+      PART_notebooks: >-
+        tests/test_notebook_sync.py tests/test_sideways_tables.py tests/test_failures.py
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -69,6 +111,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - name: Cache Hugging Face models
+        id: models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.HF_HOME }}
@@ -80,4 +123,36 @@ jobs:
       - run: uv sync --locked
       - name: Install figure classifier
         run: uv run --locked python -m lexer_studio.parse.figure_classifier
-      - run: uv run --locked pytest
+      # Whichever part saves the cache first must save all of it, not only the models its own tests load.
+      - name: Download the parse models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: >-
+          uv run --locked python tools/bench.py --device cpu
+          tests/fixtures/generated/digital.pdf tests/fixtures/generated/scanned.pdf
+      - name: Run the tests of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [[ $PART == rest ]]; then
+            tests=$(printf -- '--ignore=%s ' $PART_parse $PART_agentic $PART_notebooks)
+          else
+            list=PART_$PART
+            tests=${!list}
+          fi
+          uv run --locked pytest $tests
+
+  # The one result a pull request and a deploy wait for.
+  backend:
+    name: Backend
+    needs: [changes, backend-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.backend }}
+          TESTS: ${{ needs.backend-tests.result }}
+        run: |
+          echo "changes: $CHANGES, tests needed: $NEEDED, tests: $TESTS"
+          [[ $CHANGES == success && ( $TESTS == success || ( $NEEDED == false && $TESTS == skipped ) ) ]]

@@ -282,6 +282,12 @@ fi
 
 activate
 wait_for_smoke
+# A rollback's target can be older than this command.
+if [[ $command == apply ]]; then
+  checked=$(dc 4m exec -T api lexer-studio release-check 2>&1 | tail -n 1) ||
+    die "The new release is running, but ${checked:-the release check did not finish}. The release remains pending. Review it and run rollback."
+  printf '%s\n' "$checked"
+fi
 if [[ $pending == - ]]; then
   write_state "$candidate" "$current" -
 else
