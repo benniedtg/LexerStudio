@@ -1,4 +1,4 @@
-"""Start the document VLM's server before a vision job needs it: a cold container takes minutes (docs/m4-plan.md, B5).
+"""Start the document VLM's server before an agentic job needs it: a cold container takes minutes (docs/m4-plan.md, B5).
 
 `start()` returns at once and never raises: one background thread asks the server's /health, which makes the platform
 start a container if none runs. The job's own client waits for the server up to settings.vlm_parser_wait_s.
@@ -23,7 +23,7 @@ def ping(url: str, api_key: str, timeout_s: float, transport: httpx.BaseTranspor
         ).get("/health")
         return response.is_success
     except Exception as e:  # noqa: BLE001 (a warm-up is best effort: the job waits for the server by itself)
-        log.info("vision warm-up: the model server did not answer (%s)", type(e).__name__)
+        log.info("agentic warm-up: the model server did not answer (%s)", type(e).__name__)
         return False
 
 
@@ -34,7 +34,7 @@ def start() -> None:
             return
         threading.Thread(
             target=ping, args=(settings.vlm_parser_url, settings.model_api_key, settings.vlm_parser_wait_s),
-            name="vision-warm-up", daemon=True,
+            name="agentic-warm-up", daemon=True,
         ).start()
     except Exception as e:  # noqa: BLE001 (it must never fail the request that queued the job)
-        log.info("vision warm-up not started (%s)", type(e).__name__)
+        log.info("agentic warm-up not started (%s)", type(e).__name__)

@@ -494,8 +494,8 @@ def main() -> None:
     parser.add_argument("--quantize-tables", action="store_true")
     parser.add_argument("--images-after", action="store_true")
     parser.add_argument("--why", action="store_true")
-    parser.add_argument("--parse-mode", choices=("standard", "vision"), default="standard",
-                        help="fast (Docling) or vision (the document VLM; needs LEXER_STUDIO_VLM_PARSER_URL)")
+    parser.add_argument("--parse-mode", choices=("standard", "agentic"), default="standard",
+                        help="standard (Docling) or agentic (the document VLM; needs LEXER_STUDIO_VLM_PARSER_URL)")
     args = parser.parse_args()
     if args.threads and (len(args.threads) != 3 or min(args.threads) < 1):
         parser.error("--threads takes three positive counts: LAYOUT,TABLES,OCR")

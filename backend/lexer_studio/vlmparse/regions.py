@@ -22,6 +22,8 @@ class Region:
     order: int  # position in the model's reading order, from 0
     score: float | None  # the model's own confidence in the region, when it gives one
     level: int | None = None  # section header depth from Markdown's marks, None when the model gave none
+    signer: str | None = None  # of a region of kind "signature" (lexer_studio/signatures): whose name goes with it
+    sure: bool = False  # the signer's name is printed there, and the strokes don't read as another's
 
 
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+")

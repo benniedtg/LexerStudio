@@ -1,4 +1,4 @@
-"""parse_document with a document VLM reading the pages (parse mode "vision"; lexer_studio/parse/pipeline.py hands
+"""parse_document with a document VLM reading the pages (parse mode "agentic"; lexer_studio/parse/pipeline.py hands
 over). The same ingest, page images and result as today's parse; a page the model cannot read is parsed by Docling
 instead (R6, docs/m4-plan.md), within the same job deadline.
 
@@ -29,6 +29,7 @@ from lexer_studio.parse.render import PageImages
 from lexer_studio.schema import ParseResponse, PassInfo, Processing
 from lexer_studio.vlmparse import client as vlm_client
 from lexer_studio.vlmparse import image, page, response, scan, words
+from lexer_studio.vlmparse.headings import PrintedHeadings
 from lexer_studio.vlmparse.regions import PageFailed
 
 if TYPE_CHECKING:
@@ -71,7 +72,7 @@ def parse_document_vlm(
         deadline = deadline_for(len(pdf)) if deadline_for else Deadline(len(pdf), started)
         deadline.check("starting")
         if on_progress:
-            on_progress("preparing", eta.initial_work(len(pdf), content_type != ingest.PDF, vision=True))
+            on_progress("preparing", eta.initial_work(len(pdf), content_type != ingest.PDF, agentic=True))
         prepared = ingest.prepare(pdf, pool)
         normalized = workdir / "normalized.pdf"
         workdir.mkdir(parents=True, exist_ok=True)
@@ -92,9 +93,13 @@ def parse_document_vlm(
             reading = pdfium.PdfDocument(str(normalized))  # this thread's own handle: the model's pages are read from it
         pages = len(prepared.native)
         if on_progress:
-            on_progress("reading", [("vision", pages), ("finish", pages)])
+            on_progress("reading", [("agentic", pages), ("finish", pages)])
         reads, server_wait_s = read_pages(reading, pages, deadline)
         deadline.check("reading pages with the model")
+        if any(read.text_source == "native" for read in reads.values()):
+            headings = PrintedHeadings(normalized)
+            for read in reads.values():
+                read.blocks = headings.apply(read.blocks)
         runs = parse_with_docling(
             normalized, prepared.native, [p for p in range(1, pages + 1) if p not in reads], deadline, on_progress, pool
         )
@@ -109,7 +114,7 @@ def parse_document_vlm(
         )
         timed_out = next((r for r in runs if r.timed_out), None)
         out.processing = Processing(
-            mode="vision",
+            mode="agentic",
             budget_s=deadline.budget_s,
             page_count=deadline.pages,
             elapsed_s=round(deadline.elapsed(), 2),
@@ -140,7 +145,9 @@ def read_page(client, reading: pdfium.PdfDocument, number: int, deadline: Deadli
         png, (width, height), page=number, timeout_s=min(settings.vlm_parser_page_timeout_s, deadline.remaining())
     )
     native = words.native_page(reading, number)
-    parsed = page.parse_page(record, page=number, native=native, scan_words=scan.scan_words(png) if native is None else None)
+    parsed = page.parse_page(
+        record, page=number, native=native, scan_words=scan.scan_words(png) if native is None else None, png=png,
+    )
     if parsed.failed is not None:
         raise PageFailed(parsed.failed)
     return response.ModelPage(

@@ -29,7 +29,7 @@ class FastParser:
     same result, with each page's laid-out text too. Raises ProcessingError when nothing can be read. A scanned page
     among others comes back with an error, and the result as "partial"."""
 
-    OTHER_MODES = "Parse it in Standard or Vision mode instead."
+    OTHER_MODES = "Parse it in Standard or Agentic mode instead."
 
     def __init__(self, workdir: Path, *, document_id: str, job_id: str):
         self.workdir, self.document_id, self.job_id = workdir, document_id, job_id

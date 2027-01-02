@@ -3,9 +3,11 @@ import { memo, type ReactNode } from "react";
 import { AlignedRows, isAligned } from "@/components/AlignedRows";
 import { Formula, formulaLatex, MathText } from "@/components/Formula";
 import { TableGrid } from "@/components/TableGrid";
+import { badgeStyle } from "@/lib/blockStyles";
 import type { Block } from "@/lib/types";
 
 const HEADINGS = { 1: "text-2xl font-bold", 2: "text-xl font-semibold", 3: "text-lg font-semibold", 4: "font-semibold" } as const;
+const SIGNATURE = /(\[Signature(?:: [^\]]+)?\])/; // backend/lexer_studio/signatures writes it
 const NUMBERED = /^(\d{1,3}[.)]|\([a-z\d]{1,3}\))\s/; // a list item that brings its own number
 
 /**
@@ -59,6 +61,14 @@ function content(block: Block): ReactNode {
   }
   if (block.type === "List Item") {
     return <ul className={`pl-5 marker:text-ink-muted ${NUMBERED.test(block.content) ? "list-none" : "list-disc"}`}><li>{text}</li></ul>;
+  }
+  if (block.type === "Signature") {
+    return (
+      <p>
+        {block.content.split(SIGNATURE).map((part, i) =>
+          i % 2 ? <span key={i} className="rounded px-1.5 py-0.5" style={badgeStyle("Signature")}>{part}</span> : part)}
+      </p>
+    );
   }
   if (block.cells) return <TableGrid cells={block.cells} />;
   if (isAligned(block.content)) return <AlignedRows text={block.content} />;

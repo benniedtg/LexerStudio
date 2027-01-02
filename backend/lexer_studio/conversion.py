@@ -160,7 +160,7 @@ def convert(req: dict, notify: Callable[[dict], None] | None = None) -> dict:
         if result is None and enhance:
             warm = ThreadPoolExecutor(max_workers=1)
             warmed = warm.submit(vlm_pass.probe, min(5.0, settings.vlm_wait_s))
-        # Vision is parsed here, never on the GPU parse service: its pages are read by the document VLM's own GPU, and
+        # Agentic is parsed here, never on the GPU parse service: its pages are read by the document VLM's own GPU, and
         # the service's GPU would only wait on it (docs/m4-plan.md, B5). Fast needs no GPU.
         if result is None and settings.parse_service and mode == "standard":
             result, service = _on_service(data, req["content_type"], workdir, job, deadline_for, notify,

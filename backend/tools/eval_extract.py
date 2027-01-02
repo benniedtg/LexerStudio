@@ -1449,8 +1449,8 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def parsed_folder(mode: str | None) -> str:
-    """The parse cache's folder: vision parses keep their own, so switching modes keeps both caches."""
-    return "parsed-vision" if mode == "vision" else "parsed"
+    """The parse cache's folder: agentic parses keep their own, so switching modes keeps both caches."""
+    return "parsed-vision" if mode == "agentic" else "parsed"
 
 
 def cached_parse(item: dict, root: Path, parse=None, mode: str | None = "standard"):
@@ -1958,7 +1958,7 @@ def try_items(files: list[Path]) -> list[dict]:
 
 def make_try_parse(root: Path, sha: str, mode: str | None = "standard"):
     """eval_search.parse's stand-in that keeps the page images and normalized.pdf in <root>/parsed/<sha>.work
-    (parsed-vision for the vision mode)."""
+    (parsed-vision for the agentic mode)."""
 
     def parse(path: Path):
         from lexer_studio.parse import ingest
@@ -2263,8 +2263,8 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--instruction", type=Path, help="a file whose text replaces the prompt's instruction")
     p.add_argument("--lists", action="store_true",
                    help="score lists: the version-2 golden files (extract_golden_lists, labels-lists)")
-    p.add_argument("--parse-mode", choices=("standard", "vision"), default="standard",
-                   help="how documents are parsed: fast (Docling) or vision (the document VLM; needs "
+    p.add_argument("--parse-mode", choices=("standard", "agentic"), default="standard",
+                   help="how documents are parsed: standard (Docling) or agentic (the document VLM; needs "
                         "LEXER_STUDIO_VLM_PARSER_URL); each mode has its own parse cache")
     p.add_argument("--parse-only", action="store_true", help="fill the parse cache and stop")
     p.add_argument("--rescore", type=Path, nargs="+", metavar="RUN_DIR", help="print the analyses of run directories")

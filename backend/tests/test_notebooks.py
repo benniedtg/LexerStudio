@@ -146,13 +146,13 @@ def test_an_invalid_config_is_a_400(client, orgs, config):
     assert (r.status_code, r.json()["error"]["code"]) == (400, "invalid_request")
 
 
-def test_vision_is_refused_without_a_document_vlm(client, orgs, monkeypatch):
+def test_agentic_is_refused_without_a_document_vlm(client, orgs, monkeypatch):
     key, _ = orgs
     monkeypatch.setattr(settings, "vlm_parser_url", "")
-    r = _create(client, key, config={"parsing": {"mode": "vision"}})
-    assert (r.status_code, r.json()["error"]["code"]) == (422, "vision_unavailable")
+    r = _create(client, key, config={"parsing": {"mode": "agentic"}})
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "agentic_unavailable")
     monkeypatch.setattr(settings, "vlm_parser_url", "http://vlm.test")
-    assert _create(client, key, config={"parsing": {"mode": "vision"}}).status_code == 201
+    assert _create(client, key, config={"parsing": {"mode": "agentic"}}).status_code == 201
 
 
 # --- adding files -------------------------------------------------------------------------------------------

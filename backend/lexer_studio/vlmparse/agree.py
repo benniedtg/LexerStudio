@@ -28,6 +28,24 @@ def agreement(a: str, b: str) -> float:
     return _agreement(_bare(fold(a)), _bare(fold(b)))
 
 
+def unbroken(lines: list[str], model: str) -> str:
+    """The PDF's printed lines as one text (as words.join_lines), without the hyphen that only splits a word over two
+    lines: the model reads "motion" where the PDF has "mo-" and "tion". A hyphen the model has too stays, and so does
+    one before a capital ("WEMs-FEMs"), which joins two words."""
+    read = {fold(word) for word in model.split()}
+    out = ""
+    for line in lines:
+        if not out.endswith("-") or not line.strip():
+            out += " " + line if out else line
+            continue
+        head, tail = fold(out.split()[-1]), fold(line.split()[0])
+        whole = (
+            head[:-1] + tail in read and head + tail not in read and head[-2:-1].isupper() == tail[:1].isupper()
+        )
+        out = (out[:-1] if whole else out) + line
+    return out
+
+
 def spaced(pdf: str, model: str) -> str:
     """The PDF's text with a space wherever the PDF's or the model's reading has one, when both are the same
     characters (spaces aside): the text layer's gaps lose a space the model saw, and the model's run-together words

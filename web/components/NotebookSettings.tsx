@@ -31,7 +31,7 @@ export function NotebookSettings({ notebook, files, canDelete, onChanged, onClos
 }) {
   const [name, setName] = useState(notebook.name);
   const [config, setConfig] = useState<NotebookConfig>(notebook.config);
-  const [visionUnavailable, setVisionUnavailable] = useState<string | null>(null);
+  const [agenticUnavailable, setAgenticUnavailable] = useState<string | null>(null);
   const [busy, setBusy] = useState<"name" | "config" | "delete" | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameSaved, setNameSaved] = useState(false);
@@ -67,8 +67,8 @@ export function NotebookSettings({ notebook, files, canDelete, onChanged, onClos
     } catch (e) {
       if (e instanceof ApiError && e.code === "config_change_running") {
         setConfirmError("Files are still being processed, so the configuration cannot change yet. Try again when they are all ready or failed.");
-      } else if (e instanceof ApiError && e.code === "vision_unavailable") {
-        setVisionUnavailable(e.message);
+      } else if (e instanceof ApiError && e.code === "agentic_unavailable") {
+        setAgenticUnavailable(e.message);
         setConfig((c) => ({ ...c, parsing: { ...c.parsing, mode: "standard" } }));
         setConfirm(null);
       } else setConfirmError(errorMessage(e));
@@ -115,7 +115,7 @@ export function NotebookSettings({ notebook, files, canDelete, onChanged, onClos
 
         <section aria-labelledby="nb-config-title" className="space-y-3">
           <h3 id="nb-config-title" className="font-medium">Configuration</h3>
-          <NotebookConfigFields config={config} onChange={setConfig} visionUnavailable={visionUnavailable} idPrefix="nb-settings" />
+          <NotebookConfigFields config={config} onChange={setConfig} agenticUnavailable={agenticUnavailable} idPrefix="nb-settings" />
           <button type="button" disabled={busy !== null || !configValid || change.kind === null} onClick={() => { setConfirmError(null); setConfirm("config"); }}
             className="h-9 rounded-xl px-4 font-medium btn-primary">
             Save configuration…

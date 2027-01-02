@@ -4,10 +4,11 @@ Pure: the model call, the fallback parser and the GPU client belong to the pipel
 from dataclasses import dataclass, field
 
 from lexer_studio.schema import Block
+from lexer_studio.signatures.detector import SignatureDetector
 from lexer_studio.vlmparse import ovis, paddle
 from lexer_studio.vlmparse.blocks import Reader, order_blocks
 from lexer_studio.vlmparse.regions import PageFailed, Region
-from lexer_studio.vlmparse.words import NativePage, Word
+from lexer_studio.vlmparse.words import NativePage, Word, words_in
 
 OVIS = "ovisocr3"
 PADDLE = "paddleocr-vl"
@@ -40,18 +41,22 @@ def _in_place(blocks: list[Block], modelled: int) -> list[Block]:
 
 def parse_page(
     record: dict, *, page: int, native: NativePage | None = None, spotting: dict | None = None,
-    scan_words: list[Word] | None = None,
+    scan_words: list[Word] | None = None, png: bytes | None = None,
 ) -> PageParse:
     """Blocks for page `page` (1-based) from a model's record: {model, revision, raw | layout + crops}.
 
     native: the page's text layer (words.native_page), None for a scan; spotting: an OvisOCR3 word_spotting record for
     the same page, which places and double-checks a scan's text; scan_words: the same from OCR (scan.scan_words), which
-    takes the spotting's place. Block ids are p<page>-b<n>, in reading order."""
+    takes the spotting's place; png: the page's image, to find its signatures in. Block ids are p<page>-b<n>, in
+    reading order."""
     try:
         regions = read_regions(record, page)
     except PageFailed as failure:
         return PageParse(failed=str(failure))
     words = scan_words if scan_words is not None else ovis.read_words(spotting) if spotting else None
+    if png is not None:
+        printed = words_in(native, (0.0, 0.0, 1.0, 1.0)) if native is not None else words or []
+        regions = SignatureDetector(png, printed, digital=native is not None).mark(regions)
     reader = Reader(page, record["model"], record.get("revision", ""), native, words)
     blocks = [reader.block(region) for region in regions]
     blocks = order_blocks(_in_place(blocks + reader.loose_blocks(regions, blocks), len(blocks)))

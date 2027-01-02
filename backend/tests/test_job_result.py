@@ -112,6 +112,15 @@ def test_a_figure_has_its_summary_text_and_chart():
     assert image.chart == chart
 
 
+def test_a_signature_has_its_signer():
+    signature = _block("p1-b1", "Signature", "By: [Signature: Ann Lee]", signer="Ann Lee")
+    markdown, items = result.result_pages(_response([signature], [_page(1)]))
+
+    item = items.pages[0].items[0]
+    assert (item.type, item.md, item.signer) == ("signature", "By: [Signature: Ann Lee]", "Ann Lee")
+    assert markdown.pages[0].markdown == "By: [Signature: Ann Lee]"
+
+
 def test_a_page_that_failed_says_why():
     error = PageError(code="timeout", message="The page ran out of time.")
     markdown, items = result.result_pages(_response([_block("p1-b1", "Text", "Read.")], [_page(1), _page(2, error)]))

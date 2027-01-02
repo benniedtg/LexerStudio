@@ -77,9 +77,9 @@ _ADDED_COLUMNS = [
     ("splits", "moved_segments", "JSONB"),
 ]
 # Fills a column for the rows that existed before it was added, run once in the same change: (table, column) -> SQL.
-# Every parse before parse modes was Docling's (standard); a vision parse made since names its mode in its stats.
+# Every parse before parse modes was Docling's (standard); an agentic parse made since names its mode in its stats.
 _BACKFILLS = {
-    ("jobs", "mode"): "UPDATE jobs SET mode = CASE WHEN stats->'processing'->>'mode' = 'vision' THEN 'vision' "
+    ("jobs", "mode"): "UPDATE jobs SET mode = CASE WHEN stats->'processing'->>'mode' IN ('vision', 'agentic') THEN 'agentic' "
                        "ELSE 'standard' END WHERE kind = 'parse'",
     # As jobs.enqueue_parse decides it: a notebook's file, a batch, an extraction or split made before the first parse.
     ("jobs", "feature"): """
@@ -111,6 +111,16 @@ _FAST_TO_STANDARD = [
          replace(settings::text, '"parsing": {"mode": "fast"}', '"parsing": {"mode": "standard"}')::json
        WHERE settings #>> '{parsing,mode}' = 'fast'""",
     f"ALTER TABLE documents ALTER COLUMN parsing SET DEFAULT '{_DEFAULT_PARSING}'::jsonb",
+]
+# "agentic" was called "vision" until 2027-01-01. Nothing writes the old name any more, so this can run at every start.
+_VISION_TO_AGENTIC = [
+    """UPDATE documents SET parsing = '{"mode": "agentic"}'::jsonb WHERE parsing->>'mode' = 'vision'""",
+    "UPDATE jobs SET mode = 'agentic' WHERE mode = 'vision'",
+    """UPDATE notebooks SET config = jsonb_set(config, '{parsing,mode}', '"agentic"')
+       WHERE config #>> '{parsing,mode}' = 'vision'""",
+    """UPDATE processes SET settings =
+         replace(settings::text, '"parsing": {"mode": "vision"}', '"parsing": {"mode": "agentic"}')::json
+       WHERE settings #>> '{parsing,mode}' = 'vision'""",
 ]
 # Constraints dropped since their table was created: (table, name). An attempt now publishes a preliminary and
 # a final result, which share the attempt's job and storage prefix. A chunk set's identity now includes its chunker
@@ -169,6 +179,7 @@ def init_db() -> None:
               for t, c, d in _ADDED_COLUMNS if (t, c) not in present),
             *(sql for column, sql in _BACKFILLS.items() if column not in present),
             *(_FAST_TO_STANDARD if docling_is_fast else []),
+            *_VISION_TO_AGENTIC,
             *(f"ALTER TABLE {t} DROP CONSTRAINT {name}" for t, name in _DROPPED_CONSTRAINTS if (t, name) in constraints),
             *(f"DROP INDEX {name}" for name in _DROPPED_INDEXES if name in indexes),
             *(definition for name, definition in _ADDED_INDEXES if name not in indexes),
@@ -251,7 +262,7 @@ class Document(Base):
         JSONB, default=lambda: EnhanceConfig().model_dump(),
         server_default=text(f"'{_DEFAULT_ENHANCE}'::jsonb"),
     )
-    parsing: Mapped[dict] = mapped_column(  # schema.ParseConfig: fast (rules), standard (Docling) or vision (a document VLM)
+    parsing: Mapped[dict] = mapped_column(  # schema.ParseConfig: fast (rules), standard (Docling) or agentic (a document VLM)
         JSONB, default=lambda: ParseConfig().model_dump(),
         server_default=text(f"'{_DEFAULT_PARSING}'::jsonb"),
     )

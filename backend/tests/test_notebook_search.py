@@ -288,7 +288,7 @@ def filed(world, session):
         (C, dict(page_count=1, created_at=_at("2025-06-15T12:00:00+00:00"), title="Invoice 1", content_type="image/png",
                  tags={"kind": "invoice", "year": "2025"})),
         (D, dict(page_count=3, created_at=_at("2025-07-01T00:00:00+00:00"), title="Sale", tags={})),
-        (E, dict(page_count=5, created_at=_at("2025-07-02T00:00:00+00:00"), title=None, parsing={"mode": "vision"},
+        (E, dict(page_count=5, created_at=_at("2025-07-02T00:00:00+00:00"), title=None, parsing={"mode": "agentic"},
                  tags={"kind": "Zeta"})),
     ]
     for path, fields in specs:
@@ -335,9 +335,10 @@ CASES = [
     (f("file.uploaded_at", "in", ["2024-03-01", "2025-07-02T00:00:00+00:00"]), {A, E}),
     (f("file.uploaded_at", "nin", ["2024-03-01"]), {B, C, D, E}),
     # file.mode
-    (f("file.mode", "eq", "vision"), {E}),
-    (f("file.mode", "ne", "vision"), {A, B, C, D}),
-    (f("file.mode", "in", ["standard", "vision"]), {A, B, C, D, E}),
+    (f("file.mode", "eq", "agentic"), {E}),
+    (f("file.mode", "eq", "vision"), {E}),  # its name until 2027-01-01
+    (f("file.mode", "ne", "agentic"), {A, B, C, D}),
+    (f("file.mode", "in", ["standard", "agentic"]), {A, B, C, D, E}),
     # file.title: a file without one (E) matches no condition
     (f("file.title", "eq", "Invoice 1"), {C}),
     (f("file.title", "ne", "Invoice 1"), {A, B, D}),
