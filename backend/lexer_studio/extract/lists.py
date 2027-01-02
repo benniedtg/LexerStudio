@@ -6,7 +6,7 @@ The model call is injected; the model server is asked here only to count tokens.
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -347,6 +347,28 @@ def _separators(
     return out
 
 
+def _pieces(
+    found: dict[str, tuple[int, TableMapping]], entries: Sequence[tuple[LogicalTable, str]]
+) -> dict[str, tuple[int, TableMapping]]:
+    """Mappings for the tables the reply left out that the parser cut from a mapped one: neither has column names, they
+    are as wide, a page apart at most, and hold numbers in the same columns. The columns are the mapped table's, with no
+    probability: the model did not choose them for this table."""
+    out = {}
+    for position, (table, _) in enumerate(entries):
+        if table.id in found or any(table.columns):
+            continue
+        for _, mapping in found.values():
+            other = mapping.table
+            if (
+                not any(other.columns) and len(other.columns) == len(table.columns)
+                and min(abs(a - b) for a in other.pages for b in table.pages) <= 1
+                and (numbers := tables.number_columns(other)) and numbers <= tables.number_columns(table)
+            ):
+                out[table.id] = (position, replace(mapping, table=table, probabilities=dict.fromkeys(mapping.probabilities)))
+                break
+    return out
+
+
 def parse_mapping(
     reply: models.Reply, array: ArrayNode, entries: Sequence[tuple[LogicalTable, str]]
 ) -> list[TableMapping]:
@@ -354,7 +376,8 @@ def parse_mapping(
     that is not a whole number inside the table's columns, or missing, is None. A table with no column mapped is
     dropped, and so is one with none of the list's number, date or boolean fields mapped when it has any. For a list
     with inner lists, `keyed` names the columns, and the reply's group and separators are read too: a group that isn't
-    a column of the table and a field of the item is None, a separator it doesn't give properly is "none"."""
+    a column of the table and a field of the item is None, a separator it doesn't give properly is "none". A table that
+    reads as a piece of a mapped one is mapped like it (`_pieces`)."""
     try:
         data = json.loads(reply.text)
     except ValueError:
@@ -396,6 +419,7 @@ def parse_mapping(
             group = _group(entry.get("group"), node, table, array, spans) if array.arrays else None
             separators = _separators(entry.get("separator"), node, array, columns, spans)
             found[table.id] = (position, TableMapping(table, columns, probabilities, group, separators))
+    found |= _pieces(found, entries)
     return [m for _, m in sorted(found.values(), key=lambda p: p[0])]
 
 

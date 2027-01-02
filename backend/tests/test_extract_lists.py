@@ -256,6 +256,35 @@ def test_unknown_and_repeated_tables_are_dropped_and_bad_columns_are_none():
     assert all(isinstance(m, lists.TableMapping) for m in got)
 
 
+def unnamed(id: str, rows: list[list[str]], **where) -> Block:
+    """A table without a header row."""
+    out = tbl(id, rows, **where)
+    for cell in out.cells:
+        cell.is_column_header = False
+    return out
+
+
+@pytest.mark.parametrize(
+    ("second", "mapped_too"),
+    [
+        (unnamed("t2", [["Artwork", "900.00"], ["Hosting", "40.00"]], top=0.6), True),
+        (unnamed("t2", [["Artwork", "900.00"]], page=2, lefts=[0.3, 0.9]), True),  # aligned columns are one table already
+        (unnamed("t2", [["Artwork", "900.00"]], page=3, lefts=[0.3, 0.9]), False),  # a page between them
+        (unnamed("t2", [["Artwork", "on request"]], top=0.6), False),  # no number where the first one has them
+        (unnamed("t2", [["Artwork", "2", "900.00"]], top=0.6), False),  # another width
+        (tbl("t2", [["Payee", "Account"], ["Artwork", "900.00"]], top=0.6), False),  # names of its own
+    ],
+)
+def test_a_table_cut_from_a_mapped_one_is_mapped_like_it(second, mapped_too):
+    first = unnamed("t1", [["Design", "100.00"], ["Printing", "250.00"]])
+    entries = menu(THREE, logical_tables(parse([first, block("x", content="Payment terms", page=second.bbox.page, top=0.5), second])))
+    got = parse_mapping(reply({"tables": [mapped("t1", a=0, b=1)]}, lp=-0.1), THREE, entries)
+    assert [m.table.id for m in got] == (["t1", "t2"] if mapped_too else ["t1"])
+    if mapped_too:
+        assert got[1].columns == got[0].columns == {"rows[].a": 0, "rows[].b": 1}
+        assert got[1].probabilities == {"rows[].a": None, "rows[].b": None}  # the model did not choose them: never high
+
+
 def test_a_table_with_none_of_the_number_fields_mapped_is_dropped():
     got = parse_mapping(reply({"tables": [mapped("t1", a=0, b=None), mapped("t3", a=0, b=1)]}), THREE, three_entries())
     assert [m.table.id for m in got] == ["t3"]  # b, a number, has no column in t1
